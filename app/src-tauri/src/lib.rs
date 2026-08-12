@@ -68,7 +68,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_open_url,
             app_set_title,
-            e2e::e2e_repo_root,
+            e2e::e2e_list_projects,
+            e2e::e2e_add_project,
+            e2e::e2e_remove_project,
+            e2e::e2e_select_project,
             e2e::e2e_list_scenarios,
             e2e::e2e_read_feature,
             e2e::e2e_run_spec

@@ -1,4 +1,4 @@
-//! Пошук доступних e2e-сценаріїв у каталозі `site/e2e`.
+//! Пошук доступних e2e-сценаріїв у каталозі `e2e` Playwright-проєкту.
 //! Сценарій — це підкаталог зі `spec.js`; поруч лежать `<lang>.feature.md`-описи,
 //! і саме їх наявність визначає, які мови взагалі можна показати в UI.
 
@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::repo::{validate_slug, LANGS};
+use super::project::{validate_slug, LANGS};
 
 /// Один e2e-сценарій: каталог зі `spec.js` і набором наявних мовних описів.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -17,11 +17,11 @@ pub struct Scenario {
     pub langs: Vec<String>,
 }
 
-/// Перелічує сценарії в каталозі `site/e2e`, відсортовані за `slug`.
+/// Перелічує сценарії в каталозі `e2e` проєкту, відсортовані за `slug`.
 pub fn list_scenarios(e2e_dir: &Path) -> Result<Vec<Scenario>, String> {
     let entries = std::fs::read_dir(e2e_dir).map_err(|e| {
         format!(
-            "не вдалося прочитати {}: {e} — перевір шлях до репозиторію manager",
+            "не вдалося прочитати {}: {e} — у проєкті немає каталогу e2e",
             e2e_dir.display()
         )
     })?;
