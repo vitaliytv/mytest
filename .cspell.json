@@ -70,6 +70,7 @@
     "keysize",
     "Keystore",
     "keytool",
+    "linkify",
     "logcat",
     "loopback",
     "mdbook",
