@@ -1,0 +1,46 @@
+{
+  "name": "app",
+  "version": "0.18.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "android": "tauri android dev",
+    "test": "bun run --bun vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:rust:coverage": "cargo llvm-cov --manifest-path src-tauri/Cargo.toml",
+    "test:all": "bun run test && bun run test:rust"
+  },
+  "dependencies": {
+    "@7n/tauri-components": "^0.17.0",
+    "@quasar/extras": "^2.0.2",
+    "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/plugin-dialog": "^2.7.2",
+    "@tauri-apps/plugin-http": "^2.5.9",
+    "@tauri-apps/plugin-process": "^2.3.1",
+    "@tauri-apps/plugin-updater": "^2.10.1",
+    "quasar": "^2.21.4",
+    "vue": "^3.5.40"
+  },
+  "devDependencies": {
+    "@quasar/vite-plugin": "^1.12.0",
+    "@stryker-mutator/core": "^9.6.1",
+    "@tauri-apps/cli": "^2.11.4",
+    "@vitejs/plugin-vue": "^6.0.8",
+    "@vue/test-utils": "^2.4.11",
+    "happy-dom": "^20.11.0",
+    "sass": "^1.101.0",
+    "unplugin-auto-import": "^21.0.0",
+    "vite": "^8.1.5",
+    "vue-macros": "^3.1.3"
+  },
+  "engines": {
+    "bun": ">=1.3",
+    "node": ">=24"
+  }
+}

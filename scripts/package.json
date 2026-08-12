@@ -1,0 +1,17 @@
+{
+  "name": "mytest-scripts",
+  "version": "0.1.4",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@11ty/gray-matter": "^2.1.0",
+    "tinyglobby": "^0.2.17"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.10"
+  },
+  "engines": {
+    "bun": ">=1.3",
+    "node": ">=24"
+  }
+}
