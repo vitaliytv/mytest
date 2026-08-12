@@ -1,10 +1,34 @@
 <template>
   <div class="row no-wrap full-height">
-    <!-- СПИСОК СЦЕНАРІЇВ -->
+    <!-- ВИБІР ПРОЄКТУ ТА СПИСОК СЦЕНАРІЇВ -->
     <div class="col-3 column scenario-list">
-      <div class="q-pa-sm text-caption text-grey-7 ellipsis" :title="repoRoot">
-        {{ repoRootLabel }}
+      <div class="q-pa-sm row items-center no-wrap q-gutter-xs">
+        <q-select
+          @update:model-value="selectProject"
+          :model-value="selectedProject"
+          :options="projectOptions"
+          :title="selectedProject"
+          label="Проєкт"
+          class="col"
+          emit-value
+          map-options
+          dense
+          options-dense
+          outlined />
+        <q-btn
+          v-if="selectedProject"
+          @click="removeProject(selectedProject)"
+          :title="`Прибрати ${selectedProject} зі списку`"
+          icon="sym_o_close"
+          size="sm"
+          flat
+          dense
+          round />
       </div>
+
+      <q-banner v-if="projectError" dense class="bg-negative text-white">
+        {{ projectError }}
+      </q-banner>
       <q-separator />
 
       <q-banner v-if="listError" dense class="bg-negative text-white">
@@ -29,7 +53,9 @@
         </q-item>
       </q-list>
 
-      <div v-else-if="!loadingList && !listError" class="q-pa-md text-grey-7">Сценаріїв не знайдено</div>
+      <div v-else-if="!loadingList && !listError" class="q-pa-md text-grey-7">
+        {{ selectedProject ? 'Сценаріїв не знайдено' : 'Додай Playwright-проєкт у випадайці вгорі' }}
+      </div>
     </div>
 
     <q-separator vertical />
@@ -110,12 +136,14 @@
 import { useE2eScenarios } from '../composables/use-e2e-scenarios.js'
 
 const {
-  repoRoot,
+  projectOptions,
+  selectedProject,
   scenarios,
   selectedSlug,
   lang,
   featureHtml,
   availableLangs,
+  projectError,
   listError,
   featureError,
   runError,
@@ -123,13 +151,13 @@ const {
   loadingFeature,
   running,
   lastRun,
-  loadScenarios,
+  loadProjects,
+  removeProject,
+  selectProject,
   selectScenario,
   selectLang,
   runSpec
 } = useE2eScenarios()
-
-const repoRootLabel = computed(() => repoRoot.value || 'MYTEST_MANAGER_REPO не задано')
 
 const langOptions = computed(() => availableLangs.value.map(value => ({ label: value, value })))
 
@@ -141,7 +169,7 @@ const runStatus = computed(() => {
     : { color: 'negative', icon: 'sym_o_error', label: `Failed (exit ${lastRun.value.exitCode ?? 'signal'})` }
 })
 
-onMounted(loadScenarios)
+onMounted(loadProjects)
 </script>
 
 <style scoped lang="scss">

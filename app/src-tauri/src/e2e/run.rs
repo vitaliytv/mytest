@@ -1,4 +1,4 @@
-//! Запуск одного Playwright-сценарію в репозиторії `manager` і збір результату прогону.
+//! Запуск одного Playwright-сценарію у вибраному проєкті і збір результату прогону.
 //! Процес запускається асинхронно (`tokio`), тож UI-потік не блокується; назовні віддається
 //! фінальний результат — код виходу, stdout/stderr і скріншоти, які Playwright записав
 //! у `test-results/` під час саме цього прогону.
@@ -20,7 +20,7 @@ const MTIME_SLACK: Duration = Duration::from_secs(2);
 pub struct RunOutcome {
     /// Команда так, як вона була виконана — щоб її можна було повторити вручну в терміналі.
     pub command: String,
-    /// Робочий каталог прогону (`<manager>/site`).
+    /// Робочий каталог прогону — каталог Playwright-проєкту.
     pub cwd: String,
     /// Код виходу; `None` — процес убито сигналом.
     pub exit_code: Option<i32>,
@@ -32,7 +32,7 @@ pub struct RunOutcome {
     pub screenshots: Vec<String>,
 }
 
-/// Аргумент Playwright для сценарію — шлях відносно `testDir`-кореня (`site`).
+/// Аргумент Playwright для сценарію — шлях відносно каталогу проєкту.
 pub fn spec_arg(slug: &str) -> String {
     format!("e2e/{slug}/spec.js")
 }
@@ -73,14 +73,14 @@ pub fn collect_screenshots(test_results_dir: &Path, since: SystemTime) -> Vec<St
     found
 }
 
-/// Запускає `bunx playwright test e2e/<slug>/spec.js` у `site_dir` і повертає результат прогону.
-pub async fn run_spec(site_dir: &Path, slug: &str) -> Result<RunOutcome, String> {
-    super::repo::validate_slug(slug)?;
+/// Запускає `bunx playwright test e2e/<slug>/spec.js` у `project_dir` і повертає результат прогону.
+pub async fn run_spec(project_dir: &Path, slug: &str) -> Result<RunOutcome, String> {
+    super::project::validate_slug(slug)?;
 
-    if !site_dir.is_dir() {
+    if !project_dir.is_dir() {
         return Err(format!(
-            "каталог {} не існує — перевір шлях до репозиторію manager",
-            site_dir.display()
+            "каталог {} не існує — перевір шлях до проєкту",
+            project_dir.display()
         ));
     }
 
@@ -89,7 +89,7 @@ pub async fn run_spec(site_dir: &Path, slug: &str) -> Result<RunOutcome, String>
         RUN_TIMEOUT,
         tokio::process::Command::new("bunx")
             .args(["playwright", "test", &spec_arg(slug)])
-            .current_dir(site_dir)
+            .current_dir(project_dir)
             // Без kill_on_drop таймаут лише кидає майбутнє, а playwright (і піднятий ним
             // vite-webServer) лишається жити сиротою до перезапуску застосунку.
             .kill_on_drop(true)
@@ -104,7 +104,7 @@ pub async fn run_spec(site_dir: &Path, slug: &str) -> Result<RunOutcome, String>
     })?
     .map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => {
-            "`bunx` не знайдено у PATH — постав bun і виконай `bun install` у manager/site"
+            "`bunx` не знайдено у PATH — постав bun і виконай `bun install` у каталозі проєкту"
                 .to_owned()
         }
         _ => format!("не вдалося запустити playwright: {e}"),
@@ -112,12 +112,12 @@ pub async fn run_spec(site_dir: &Path, slug: &str) -> Result<RunOutcome, String>
 
     Ok(RunOutcome {
         command: command_line(slug),
-        cwd: site_dir.display().to_string(),
+        cwd: project_dir.display().to_string(),
         exit_code: output.status.code(),
         success: output.status.success(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        screenshots: collect_screenshots(&site_dir.join("test-results"), started_at),
+        screenshots: collect_screenshots(&project_dir.join("test-results"), started_at),
     })
 }
 
@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn spec_arg_is_relative_to_site_root() {
+    fn spec_arg_is_relative_to_project_root() {
         assert_eq!(spec_arg("notify-plan"), "e2e/notify-plan/spec.js");
         assert_eq!(
             command_line("notify-plan"),
@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn run_spec_reports_missing_site_dir() {
+    async fn run_spec_reports_missing_project_dir() {
         let tmp = tempfile::tempdir().unwrap();
         let missing = tmp.path().join("site");
 
