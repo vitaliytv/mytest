@@ -1,7 +1,10 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 #
 # Реліз у Forgejo (git.7n.ai), не GitHub. Відмінності від GitHub-варіанту:
-#   * `runs-on: self-hosted` — на сервері немає hosted-runner-ів, лише власний;
+#   * `runs-on: macos` — DMG збирається лише на macOS (Xcode, codesign, hdiutil,
+#     нотаризація), а hosted-Mac-ів, як у GitHub, тут немає. Лейбл `macos` має
+#     нести саме Mac-runner; на Linux-runner джоба не піде й чекатиме, замість
+#     впасти на середині збірки;
 #   * реліз створюється й наповнюється через Forgejo API (curl), а не Octokit:
 #     `tauri-action` тут ЛИШЕ збирає (без `releaseId`), бо його публікація
 #     ходить у GitHub REST і на Forgejo не працює;
@@ -26,7 +29,7 @@ concurrency:
 
 jobs:
   build-desktop:
-    runs-on: self-hosted
+    runs-on: macos
     permissions:
       contents: write
     steps:
