@@ -1,6 +1,3 @@
 {
-  "default": "icon.svg",
-  "android_bg": "android_bg.svg",
-  "android_fg": "android_fg.svg",
-  "android_fg_scale": 90
+  "default": "icon.svg"
 }
