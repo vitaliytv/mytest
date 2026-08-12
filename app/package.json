@@ -8,7 +8,6 @@
     "build": "vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "android": "tauri android dev",
     "test": "bun run --bun vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
