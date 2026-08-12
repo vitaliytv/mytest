@@ -67,3 +67,4 @@ reports/stryker/incremental.json
 
 # Tauri — Rust build artifacts (tauri.mdc)
 app/src-tauri/target/
+target/
