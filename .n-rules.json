@@ -21,18 +21,6 @@
     "tool-surface",
     "vue"
   ],
-  "skills": [
-    "adr-normalize",
-    "brainstorming",
-    "doc-files",
-    "lint",
-    "llm-patch",
-    "publish-telegram",
-    "taze"
-  ],
-  "plugins": [
-    "@7n/rules-ci-github",
-    "@7n/rules-lang-js",
-    "@7n/rules-lang-rust"
-  ]
+  "skills": ["adr-normalize", "brainstorming", "doc-files", "lint", "llm-patch", "publish-telegram", "taze"],
+  "plugins": ["@7n/rules-ci-github", "@7n/rules-lang-js", "@7n/rules-lang-rust"]
 }
