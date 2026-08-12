@@ -20,22 +20,24 @@ use std::path::{Path, PathBuf};
 
 use tauri::Manager;
 
+use crate::error::CommandError;
+
 pub use run::RunOutcome;
 pub use scan::Scenario;
 pub use settings::Settings;
 
 /// Каталог, у якому лежить збережений список проєктів.
-fn config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+fn config_dir(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
     app.path()
         .app_config_dir()
-        .map_err(|e| format!("не вдалося визначити конфіг-каталог застосунку: {e}"))
+        .map_err(|e| CommandError::new("configDirUnknown").with("reason", e))
 }
 
 /// Читає список, застосовує до нього зміну і зберігає результат.
 fn update_settings(
     app: &tauri::AppHandle,
-    change: impl FnOnce(&mut Settings) -> Result<(), String>,
-) -> Result<Settings, String> {
+    change: impl FnOnce(&mut Settings) -> Result<(), CommandError>,
+) -> Result<Settings, CommandError> {
     let dir = config_dir(app)?;
     let mut current = settings::load(&dir);
     change(&mut current)?;
@@ -45,13 +47,16 @@ fn update_settings(
 
 /// Збережений список Playwright-проєктів і вибраний із них.
 #[tauri::command]
-pub async fn e2e_list_projects(app: tauri::AppHandle) -> Result<Settings, String> {
+pub async fn e2e_list_projects(app: tauri::AppHandle) -> Result<Settings, CommandError> {
     Ok(settings::load(&config_dir(&app)?))
 }
 
 /// Реєструє каталог Playwright-проєкту (обраний у нативному діалозі) і робить його вибраним.
 #[tauri::command]
-pub async fn e2e_add_project(app: tauri::AppHandle, path: String) -> Result<Settings, String> {
+pub async fn e2e_add_project(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<Settings, CommandError> {
     let dir = PathBuf::from(&path);
     project::validate_project_dir(&dir)?;
     update_settings(&app, |s| {
@@ -62,7 +67,10 @@ pub async fn e2e_add_project(app: tauri::AppHandle, path: String) -> Result<Sett
 
 /// Прибирає проєкт зі списку; вибір переходить на перший наявний.
 #[tauri::command]
-pub async fn e2e_remove_project(app: tauri::AppHandle, path: String) -> Result<Settings, String> {
+pub async fn e2e_remove_project(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<Settings, CommandError> {
     update_settings(&app, |s| {
         s.remove(&path);
         Ok(())
@@ -71,21 +79,24 @@ pub async fn e2e_remove_project(app: tauri::AppHandle, path: String) -> Result<S
 
 /// Запам'ятовує вибраний проєкт, щоб він відновився після перезапуску.
 #[tauri::command]
-pub async fn e2e_select_project(app: tauri::AppHandle, path: String) -> Result<Settings, String> {
+pub async fn e2e_select_project(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<Settings, CommandError> {
     update_settings(&app, |s| s.select(&path))
 }
 
 /// Каталог зареєстрованого проєкту зі списку — вхідна точка до ФС для команд нижче.
-fn project_dir(app: &tauri::AppHandle, project: &str) -> Result<PathBuf, String> {
+fn project_dir(app: &tauri::AppHandle, project: &str) -> Result<PathBuf, CommandError> {
     settings::load(&config_dir(app)?).resolve(project)
 }
 
 /// Зіставляє `slug` з UI зі сценарієм, який реально є на диску.
-fn find_scenario(dir: &Path, slug: &str) -> Result<Scenario, String> {
+fn find_scenario(dir: &Path, slug: &str) -> Result<Scenario, CommandError> {
     scan::list_scenarios(dir)?
         .into_iter()
         .find(|s| s.slug == slug)
-        .ok_or_else(|| format!("сценарій не знайдено: {slug}"))
+        .ok_or_else(|| CommandError::new("scenarioNotFound").with("slug", slug))
 }
 
 /// Список сценаріїв проєкту — тест-файли під `testDir` із наявними мовами описів.
@@ -93,7 +104,7 @@ fn find_scenario(dir: &Path, slug: &str) -> Result<Scenario, String> {
 pub async fn e2e_list_scenarios(
     app: tauri::AppHandle,
     project: String,
-) -> Result<Vec<Scenario>, String> {
+) -> Result<Vec<Scenario>, CommandError> {
     scan::list_scenarios(&project_dir(&app, &project)?)
 }
 
@@ -104,12 +115,15 @@ pub async fn e2e_read_feature(
     project: String,
     slug: String,
     lang: String,
-) -> Result<String, String> {
+) -> Result<String, CommandError> {
     let dir = project_dir(&app, &project)?;
     let scenario = find_scenario(&dir, &slug)?;
     let path = scan::feature_path(&dir, &scenario, &lang)?;
-    std::fs::read_to_string(&path)
-        .map_err(|e| format!("не вдалося прочитати {}: {e}", path.display()))
+    std::fs::read_to_string(&path).map_err(|e| {
+        CommandError::new("featureUnreadable")
+            .with("path", path.display())
+            .with("reason", e)
+    })
 }
 
 /// Запускає `bunx playwright test <spec>` у каталозі проєкту і повертає результат.
@@ -118,7 +132,7 @@ pub async fn e2e_run_spec(
     app: tauri::AppHandle,
     project: String,
     slug: String,
-) -> Result<RunOutcome, String> {
+) -> Result<RunOutcome, CommandError> {
     let dir = project_dir(&app, &project)?;
     let scenario = find_scenario(&dir, &slug)?;
     run::run_spec(&dir, &scenario.spec).await

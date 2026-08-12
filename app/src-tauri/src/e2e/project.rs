@@ -7,38 +7,33 @@
 
 use std::path::Path;
 
+use crate::error::CommandError;
+
 /// Мови, якими існують `<lang>.feature.md`-описи сценаріїв.
 pub const LANGS: [&str; 3] = ["uk", "en", "tr"];
 
 /// Пропускає лише каталог, який справді виглядає як Playwright-проєкт.
-pub fn validate_project_dir(project: &Path) -> Result<(), String> {
+pub fn validate_project_dir(project: &Path) -> Result<(), CommandError> {
     if !project.is_absolute() {
-        return Err(format!(
-            "шлях до проєкту має бути абсолютним: {}",
-            project.display()
-        ));
+        return Err(CommandError::new("projectPathNotAbsolute").with("path", project.display()));
     }
     if !project.is_dir() {
-        return Err(format!("каталог не існує: {}", project.display()));
+        return Err(CommandError::new("projectDirMissing").with("path", project.display()));
     }
     if super::config::find(project).is_none() {
-        return Err(format!(
-            "у {} немає playwright.config.* — обери каталог самого Playwright-проєкту (напр. <репо>/site)",
-            project.display()
-        ));
+        return Err(CommandError::new("notPlaywrightProject").with("path", project.display()));
     }
     Ok(())
 }
 
 /// Пропускає лише мови зі списку [`LANGS`].
-pub fn validate_lang(lang: &str) -> Result<(), String> {
+pub fn validate_lang(lang: &str) -> Result<(), CommandError> {
     if LANGS.contains(&lang) {
         Ok(())
     } else {
-        Err(format!(
-            "непідтримувана мова: {lang:?} (доступні: {})",
-            LANGS.join(", ")
-        ))
+        Err(CommandError::new("unsupportedLang")
+            .with("lang", lang)
+            .with("supported", LANGS.join(", ")))
     }
 }
 
@@ -65,7 +60,11 @@ mod tests {
 
         let err = validate_project_dir(tmp.path()).unwrap_err();
 
-        assert!(err.contains("playwright.config"), "{err}");
+        assert_eq!(err.code, "notPlaywrightProject");
+        assert_eq!(
+            err.param("path"),
+            Some(tmp.path().display().to_string().as_str())
+        );
     }
 
     #[test]

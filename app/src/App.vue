@@ -3,6 +3,8 @@
     <q-header elevated class="bg-primary text-white">
       <q-toolbar>
         <q-toolbar-title>mytest</q-toolbar-title>
+        <!-- ПЕРЕМИКАЧ МОВИ ІНТЕРФЕЙСУ -->
+        <n-lang />
       </q-toolbar>
     </q-header>
 
@@ -17,6 +19,7 @@
 
 <script setup>
 import { useUpdater } from '@7n/tauri-components/vue'
+import NLang from './components/NLang.vue'
 import NE2eViewer from './views/NE2eViewer.vue'
 
 useUpdater()

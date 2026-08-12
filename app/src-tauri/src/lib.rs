@@ -6,12 +6,15 @@ use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 
 mod e2e;
+mod error;
+
+use error::CommandError;
 
 #[tauri::command]
-fn app_open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+fn app_open_url(app: tauri::AppHandle, url: String) -> Result<(), CommandError> {
     app.opener()
         .open_url(&url, None::<&str>)
-        .map_err(|e| e.to_string())
+        .map_err(|e| CommandError::new("openUrlFailed").with("reason", e))
 }
 
 /// Будує та запускає Tauri-застосунок: реєструє плагіни й invoke-handler,

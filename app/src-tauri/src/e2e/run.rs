@@ -8,6 +8,8 @@ use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 
+use crate::error::CommandError;
+
 /// Верхня межа одного прогону — без неї зависла збірка/`webServer` лишає UI у стані «Running» назавжди.
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -72,12 +74,9 @@ pub fn collect_screenshots(test_results_dir: &Path, since: SystemTime) -> Vec<St
 ///
 /// `spec` — шлях відносно проєкту, який дало сканування ([`super::scan`]), а не рядок із UI:
 /// сюди він приходить уже зіставленим із реально знайденим файлом.
-pub async fn run_spec(project_dir: &Path, spec: &str) -> Result<RunOutcome, String> {
+pub async fn run_spec(project_dir: &Path, spec: &str) -> Result<RunOutcome, CommandError> {
     if !project_dir.is_dir() {
-        return Err(format!(
-            "каталог {} не існує — перевір шлях до проєкту",
-            project_dir.display()
-        ));
+        return Err(CommandError::new("projectDirMissing").with("path", project_dir.display()));
     }
 
     let started_at = SystemTime::now();
@@ -92,18 +91,10 @@ pub async fn run_spec(project_dir: &Path, spec: &str) -> Result<RunOutcome, Stri
             .output(),
     )
     .await
-    .map_err(|_| {
-        format!(
-            "прогін не завершився за {} с і був перерваний",
-            RUN_TIMEOUT.as_secs()
-        )
-    })?
+    .map_err(|_| CommandError::new("runTimeout").with("seconds", RUN_TIMEOUT.as_secs()))?
     .map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => {
-            "`bunx` не знайдено у PATH — постав bun і виконай `bun install` у каталозі проєкту"
-                .to_owned()
-        }
-        _ => format!("не вдалося запустити playwright: {e}"),
+        std::io::ErrorKind::NotFound => CommandError::new("bunxNotFound"),
+        _ => CommandError::new("playwrightSpawnFailed").with("reason", e),
     })?;
 
     Ok(RunOutcome {
@@ -202,6 +193,10 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert!(err.contains(&missing.display().to_string()), "{err}");
+        assert_eq!(err.code, "projectDirMissing");
+        assert_eq!(
+            err.param("path"),
+            Some(missing.display().to_string().as_str())
+        );
     }
 }

@@ -4,10 +4,14 @@
  * сценаріїв, markdown-опис обраного (uk/en/tr) та результат останнього прогону
  * `spec.js`; уся робота з ФС і процесами — на боці Rust-команд `e2e_*`, тут лише
  * їх виклик, нативний вибір каталогу, рендер markdown і обробка помилок.
+ *
+ * Помилки зберігаються дескрипторами `{ code, params }`, а не готовим текстом: інакше
+ * повідомлення лишалося б мовою, активною на момент збою, після перемикання інтерфейсу.
  */
 import MarkdownIt from 'markdown-it'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
+import { normalizeCommandError } from './use-command-error.js'
 
 /** Мови описів сценаріїв — дзеркалить `LANGS` у `src-tauri/src/e2e/project.rs`. */
 export const E2E_LANGS = ['uk', 'en', 'tr']
@@ -32,30 +36,33 @@ export function renderFeatureMarkdown(source) {
 }
 
 /**
- * Нормалізує помилку з `invoke` у рядок для показу користувачу.
- * @param {unknown} error - будь-що, кинуте Tauri-командою
- * @returns {string} текст помилки
+ * Стартова мова опису: мова інтерфейсу, якщо описи такою мовою взагалі бувають.
+ * @param {string|undefined} preferred - код мови інтерфейсу
+ * @returns {string} код мови з {@link E2E_LANGS}
  */
-function toMessage(error) {
-  return typeof error === 'string' ? error : (error?.message ?? String(error))
+function initialLang(preferred) {
+  return E2E_LANGS.includes(preferred) ? preferred : E2E_LANGS[0]
 }
 
 /**
  * Стан екрана: проєкти, сценарії, опис обраною мовою і прогін Playwright.
+ * @param {object} [options] - звʼязки з шаром інтерфейсу
+ * @param {object} [options.preferredLang] - ref з мовою інтерфейсу; опис стартує й слідує за нею
+ * @param {object} [options.pickerTitle] - ref із заголовком нативного вибору каталогу
  * @returns {object} реактивний стан і дії
  */
-export function useE2eScenarios() {
+export function useE2eScenarios({ preferredLang, pickerTitle } = {}) {
   const projects = ref([])
   const selectedProject = ref('')
   const scenarios = ref([])
   const selectedSlug = ref('')
-  const lang = ref(E2E_LANGS[0])
+  const lang = ref(initialLang(preferredLang?.value))
   const featureSource = ref('')
 
-  const projectError = ref('')
-  const listError = ref('')
-  const featureError = ref('')
-  const runError = ref('')
+  const projectError = ref(null)
+  const listError = ref(null)
+  const featureError = ref(null)
+  const runError = ref(null)
 
   const loadingList = ref(false)
   const loadingFeature = ref(false)
@@ -67,12 +74,6 @@ export function useE2eScenarios() {
   // Мови, для яких у сценарії реально є `.feature.md`; без вибраного — повний набір,
   // щоб перемикач не «стрибав» між порожнім і повним станом.
   const availableLangs = computed(() => (selected.value ? selected.value.langs : E2E_LANGS))
-  // Пункт «Додати проєкт…» живе в тому ж списку, тож випадайка лишається одним елементом UI.
-  const projectOptions = computed(() => [
-    ...projects.value.map(item => ({ label: item.label, value: item.path })),
-    { label: '+ Додати проєкт…', value: ADD_PROJECT_VALUE }
-  ])
-
   /**
    * Скидає все, що стосується попередньо обраного сценарію.
    * @returns {void}
@@ -80,9 +81,9 @@ export function useE2eScenarios() {
   function resetScenario() {
     selectedSlug.value = ''
     featureSource.value = ''
-    featureError.value = ''
+    featureError.value = null
     lastRun.value = null
-    runError.value = ''
+    runError.value = null
   }
 
   /**
@@ -92,7 +93,7 @@ export function useE2eScenarios() {
    * @returns {Promise<void>}
    */
   async function loadFeature() {
-    featureError.value = ''
+    featureError.value = null
     featureSource.value = ''
     if (!selectedSlug.value || !selectedProject.value) return
     if (availableLangs.value.length === 0) return
@@ -105,7 +106,7 @@ export function useE2eScenarios() {
         lang: lang.value
       })
     } catch (error) {
-      featureError.value = toMessage(error)
+      featureError.value = normalizeCommandError(error)
     } finally {
       loadingFeature.value = false
     }
@@ -116,7 +117,7 @@ export function useE2eScenarios() {
    * @returns {Promise<void>}
    */
   async function loadScenarios() {
-    listError.value = ''
+    listError.value = null
     scenarios.value = []
     resetScenario()
     if (!selectedProject.value) return
@@ -125,7 +126,7 @@ export function useE2eScenarios() {
     try {
       scenarios.value = await invoke('e2e_list_scenarios', { project: selectedProject.value })
     } catch (error) {
-      listError.value = toMessage(error)
+      listError.value = normalizeCommandError(error)
     } finally {
       loadingList.value = false
     }
@@ -149,11 +150,11 @@ export function useE2eScenarios() {
    * @returns {Promise<void>}
    */
   async function loadProjects() {
-    projectError.value = ''
+    projectError.value = null
     try {
       await applySettings(await invoke('e2e_list_projects'))
     } catch (error) {
-      projectError.value = toMessage(error)
+      projectError.value = normalizeCommandError(error)
     }
   }
 
@@ -162,13 +163,13 @@ export function useE2eScenarios() {
    * @returns {Promise<void>}
    */
   async function addProject() {
-    projectError.value = ''
+    projectError.value = null
     try {
-      const picked = await open({ directory: true, multiple: false, title: 'Каталог Playwright-проєкту' })
+      const picked = await open({ directory: true, multiple: false, title: pickerTitle?.value })
       if (!picked) return
       await applySettings(await invoke('e2e_add_project', { path: picked }))
     } catch (error) {
-      projectError.value = toMessage(error)
+      projectError.value = normalizeCommandError(error)
     }
   }
 
@@ -178,11 +179,11 @@ export function useE2eScenarios() {
    * @returns {Promise<void>}
    */
   async function removeProject(path) {
-    projectError.value = ''
+    projectError.value = null
     try {
       await applySettings(await invoke('e2e_remove_project', { path }))
     } catch (error) {
-      projectError.value = toMessage(error)
+      projectError.value = normalizeCommandError(error)
     }
   }
 
@@ -198,11 +199,11 @@ export function useE2eScenarios() {
     }
     if (!path || path === selectedProject.value) return
 
-    projectError.value = ''
+    projectError.value = null
     try {
       await applySettings(await invoke('e2e_select_project', { path }))
     } catch (error) {
-      projectError.value = toMessage(error)
+      projectError.value = normalizeCommandError(error)
     }
   }
 
@@ -214,7 +215,7 @@ export function useE2eScenarios() {
   async function selectScenario(slug) {
     selectedSlug.value = slug
     lastRun.value = null
-    runError.value = ''
+    runError.value = null
 
     const langs = selected.value?.langs ?? []
     if (langs.length > 0 && !langs.includes(lang.value)) {
@@ -240,7 +241,7 @@ export function useE2eScenarios() {
   async function runSpec() {
     if (!selectedSlug.value || !selectedProject.value || running.value) return
 
-    runError.value = ''
+    runError.value = null
     lastRun.value = null
     running.value = true
     try {
@@ -249,15 +250,24 @@ export function useE2eScenarios() {
         slug: selectedSlug.value
       })
     } catch (error) {
-      runError.value = toMessage(error)
+      runError.value = normalizeCommandError(error)
     } finally {
       running.value = false
     }
   }
 
+  // Опис читаємо мовою інтерфейсу, доки вона є в сценарію: перемикання мови в хедері
+  // без цього лишало б опис попередньою мовою.
+  if (preferredLang) {
+    watch(preferredLang, async next => {
+      if (next === lang.value || !E2E_LANGS.includes(next)) return
+      if (selectedSlug.value && !availableLangs.value.includes(next)) return
+      await selectLang(next)
+    })
+  }
+
   return {
     projects,
-    projectOptions,
     selectedProject,
     scenarios,
     selectedSlug,

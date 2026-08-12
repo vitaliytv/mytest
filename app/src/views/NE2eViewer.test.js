@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { mountQuasar } from '../test-utils/quasar.js'
+import { mountI18n } from '../test-utils/i18n.js'
 
 const invoke = vi.fn()
 const openDialog = vi.fn()
@@ -28,6 +28,8 @@ const SCENARIOS = {
   [SHOP]: [{ slug: 'checkout', spec: 'e2e/checkout/spec.js', langs: ['uk'] }]
 }
 
+const DEFAULT_SETTINGS = { projects: PROJECTS, selected: MANAGER }
+
 const PASSED_RUN = {
   command: 'bunx playwright test e2e/notify-plan/spec.js',
   cwd: MANAGER,
@@ -47,13 +49,14 @@ const FAILED_RUN = {
 }
 
 /**
- * Tauri відхиляє команду рядком, а не `Error` — тести відтворюють саме таку форму.
- * @param {string} message - текст помилки з Rust-команди
+ * Rust-команда відхиляється дескриптором `CommandError` — тести відтворюють саме таку форму.
+ * @param {string} code - код помилки з `src-tauri/src/error.rs`
+ * @param {object} [params] - іменовані підстановки повідомлення
  * @returns {Promise<never>} відхилений проміс
  */
-function rejectAsTauri(message) {
-  // oxlint-disable-next-line prefer-promise-reject-errors -- Tauri віддає рядок, не Error
-  return Promise.reject(message)
+function rejectAsTauri(code, params = {}) {
+  // oxlint-disable-next-line prefer-promise-reject-errors -- Tauri віддає простий обʼєкт, не Error
+  return Promise.reject({ code, params })
 }
 
 /**
@@ -62,8 +65,7 @@ function rejectAsTauri(message) {
  * @param {object} [settings] - стартовий список проєктів
  * @returns {void}
  */
-function stubInvoke(overrides = {}, settings) {
-  settings ??= { projects: PROJECTS, selected: MANAGER }
+function stubInvoke(overrides = {}, settings = DEFAULT_SETTINGS) {
   const handlers = {
     e2e_list_projects: () => settings,
     e2e_select_project: ({ path }) => ({ ...settings, selected: path }),
@@ -78,12 +80,13 @@ function stubInvoke(overrides = {}, settings) {
 
 /**
  * Монтує екран і дочікується початкового завантаження проєктів і сценаріїв.
- * @returns {Promise<object>} wrapper компонента
+ * @param {string} [locale] - мова інтерфейсу
+ * @returns {Promise<object>} wrapper і інстанс i18n
  */
-async function mountViewer() {
-  const wrapper = mountQuasar(NE2eViewer)
+async function mountViewer(locale = 'uk') {
+  const mounted = mountI18n(NE2eViewer, { locale })
   await flushPromises()
-  return wrapper
+  return mounted
 }
 
 /**
@@ -92,7 +95,7 @@ async function mountViewer() {
  * @returns {Promise<void>}
  */
 async function clickRun(wrapper) {
-  const runBtn = wrapper.findAll('button').find(btn => btn.text().includes('Run'))
+  const runBtn = wrapper.findAll('button').find(btn => btn.text().includes('Запустити'))
   await runBtn.trigger('click')
   await flushPromises()
 }
@@ -106,7 +109,7 @@ describe('NE2eViewer', () => {
   it('shows the scenarios of the saved selected project', async () => {
     stubInvoke()
 
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     expect(invoke).toHaveBeenCalledWith('e2e_list_scenarios', { project: MANAGER })
     expect(wrapper.text()).toContain('notify-plan')
@@ -116,7 +119,7 @@ describe('NE2eViewer', () => {
   it('prompts to add a project when none is registered', async () => {
     stubInvoke({}, { projects: [], selected: null })
 
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     expect(wrapper.text()).toContain('Додай Playwright-проєкт')
   })
@@ -124,7 +127,7 @@ describe('NE2eViewer', () => {
   it('opens the native picker from the add-project dropdown entry', async () => {
     stubInvoke()
     openDialog.mockResolvedValue('/w/new-project')
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     await wrapper.findComponent({ name: 'QSelect' }).vm.$emit('update:model-value', ADD_PROJECT_VALUE)
     await flushPromises()
@@ -135,7 +138,7 @@ describe('NE2eViewer', () => {
 
   it('switches to another project and lists its scenarios', async () => {
     stubInvoke()
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     await wrapper.findComponent({ name: 'QSelect' }).vm.$emit('update:model-value', SHOP)
     await flushPromises()
@@ -147,18 +150,19 @@ describe('NE2eViewer', () => {
 
   it('shows the backend error when the test dir from the config is missing', async () => {
     stubInvoke({
-      e2e_list_scenarios: () => rejectAsTauri('каталогу /w/manager/site/e2e не існує — перевір testDir')
+      e2e_list_scenarios: () => rejectAsTauri('testDirMissing', { path: '/w/manager/site/e2e' })
     })
 
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     expect(wrapper.text()).toContain('перевір testDir')
+    expect(wrapper.text()).toContain('/w/manager/site/e2e')
   })
 
   it('shows the spec path of every scenario', async () => {
     stubInvoke()
 
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     expect(wrapper.text()).toContain('e2e/notify-plan/spec.js')
     expect(wrapper.text()).toContain('tests/e2e/smoke.spec.js')
@@ -166,7 +170,7 @@ describe('NE2eViewer', () => {
 
   it('keeps a scenario without descriptions usable instead of erroring', async () => {
     stubInvoke()
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     await wrapper.findAll('.q-list .q-item')[2].trigger('click')
     await flushPromises()
@@ -174,12 +178,12 @@ describe('NE2eViewer', () => {
     expect(invoke).not.toHaveBeenCalledWith('e2e_read_feature', expect.anything())
     expect(wrapper.findAll('.q-btn-toggle .q-btn')).toEqual([])
     expect(wrapper.text()).toContain('Опису немає')
-    expect(wrapper.findAll('button').some(btn => btn.text().includes('Run'))).toBe(true)
+    expect(wrapper.findAll('button').some(btn => btn.text().includes('Запустити'))).toBe(true)
   })
 
   it('renders the feature markdown of the clicked scenario as html', async () => {
     stubInvoke()
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     await wrapper.findAll('.q-list .q-item')[0].trigger('click')
     await flushPromises()
@@ -190,7 +194,7 @@ describe('NE2eViewer', () => {
 
   it('re-reads the feature file when another lang is picked', async () => {
     stubInvoke()
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
     await wrapper.findAll('.q-list .q-item')[0].trigger('click')
     await flushPromises()
 
@@ -208,7 +212,7 @@ describe('NE2eViewer', () => {
 
   it('offers only the langs the scenario actually has', async () => {
     stubInvoke()
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     await wrapper.findAll('.q-list .q-item')[1].trigger('click')
     await flushPromises()
@@ -218,36 +222,80 @@ describe('NE2eViewer', () => {
 
   it('reports a passing run', async () => {
     stubInvoke({ e2e_run_spec: () => PASSED_RUN })
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
     await wrapper.findAll('.q-list .q-item')[0].trigger('click')
     await flushPromises()
 
     await clickRun(wrapper)
 
     expect(invoke).toHaveBeenLastCalledWith('e2e_run_spec', { project: MANAGER, slug: 'notify-plan' })
-    expect(wrapper.text()).toContain('Passed')
+    expect(wrapper.text()).toContain('Пройдено')
   })
 
   it('reports a failing run with the exit code and screenshot path', async () => {
     stubInvoke({ e2e_run_spec: () => FAILED_RUN })
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
     await wrapper.findAll('.q-list .q-item')[0].trigger('click')
     await flushPromises()
 
     await clickRun(wrapper)
 
-    expect(wrapper.text()).toContain('Failed (exit 1)')
+    expect(wrapper.text()).toContain('Провалено (код 1)')
     expect(wrapper.text()).toContain('test-failed-1.png')
   })
 
   it('shows the spawn error when playwright cannot be started', async () => {
-    stubInvoke({ e2e_run_spec: () => rejectAsTauri('`bunx` не знайдено у PATH') })
-    const wrapper = await mountViewer()
+    stubInvoke({ e2e_run_spec: () => rejectAsTauri('bunxNotFound') })
+    const { wrapper } = await mountViewer()
     await wrapper.findAll('.q-list .q-item')[0].trigger('click')
     await flushPromises()
 
     await clickRun(wrapper)
 
-    expect(wrapper.text()).toContain('`bunx` не знайдено у PATH')
+    expect(wrapper.text()).toContain('bunx не знайдено у PATH')
+  })
+
+  it('renders the whole screen in the interface language', async () => {
+    stubInvoke()
+
+    const { wrapper } = await mountViewer('tr')
+
+    expect(wrapper.text()).toContain('Proje')
+    expect(wrapper.text()).toContain('Soldaki listeden bir senaryo seç')
+  })
+
+  it('re-translates a shown backend error when the interface language switches', async () => {
+    stubInvoke({ e2e_list_scenarios: () => rejectAsTauri('testDirMissing', { path: '/w/site/e2e' }) })
+    const { wrapper, i18n } = await mountViewer()
+
+    expect(wrapper.text()).toContain('Каталогу /w/site/e2e не існує')
+
+    i18n.global.locale.value = 'en'
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Directory /w/site/e2e does not exist')
+  })
+
+  it('reads the description in the interface language', async () => {
+    stubInvoke()
+    const { wrapper } = await mountViewer('tr')
+
+    await wrapper.findAll('.q-list .q-item')[0].trigger('click')
+    await flushPromises()
+
+    expect(invoke).toHaveBeenLastCalledWith('e2e_read_feature', {
+      project: MANAGER,
+      slug: 'notify-plan',
+      lang: 'tr'
+    })
+  })
+
+  it('offers the add-project entry translated', async () => {
+    stubInvoke()
+
+    const { wrapper } = await mountViewer('en')
+
+    const options = wrapper.findComponent({ name: 'QSelect' }).props('options')
+    expect(options.at(-1)).toEqual({ label: '+ Add a project…', value: ADD_PROJECT_VALUE })
   })
 })

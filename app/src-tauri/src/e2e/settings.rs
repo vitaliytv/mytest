@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::CommandError;
+
 /// Ім'я файлу зі списком проєктів у конфіг-каталозі застосунку.
 pub const SETTINGS_FILE: &str = "e2e-projects.json";
 
@@ -71,20 +73,20 @@ impl Settings {
     }
 
     /// Робить проєкт вибраним; незареєстрований шлях — помилка.
-    pub fn select(&mut self, path: &str) -> Result<(), String> {
+    pub fn select(&mut self, path: &str) -> Result<(), CommandError> {
         if !self.projects.iter().any(|p| p.path == path) {
-            return Err(format!("проєкт не зареєстрований: {path}"));
+            return Err(CommandError::new("projectNotRegistered").with("path", path));
         }
         self.selected = Some(path.to_owned());
         Ok(())
     }
 
     /// Звіряє шлях зі списком — єдиний вхід до ФС для решти команд.
-    pub fn resolve(&self, path: &str) -> Result<PathBuf, String> {
+    pub fn resolve(&self, path: &str) -> Result<PathBuf, CommandError> {
         if self.projects.iter().any(|p| p.path == path) {
             Ok(PathBuf::from(path))
         } else {
-            Err(format!("проєкт не зареєстрований: {path}"))
+            Err(CommandError::new("projectNotRegistered").with("path", path))
         }
     }
 }
@@ -98,12 +100,16 @@ pub fn load(config_dir: &Path) -> Settings {
 }
 
 /// Записує список у `<config_dir>/e2e-projects.json`, створивши каталог за потреби.
-pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), String> {
-    std::fs::create_dir_all(config_dir)
-        .map_err(|e| format!("не вдалося створити {}: {e}", config_dir.display()))?;
-    let raw = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+pub fn save(config_dir: &Path, settings: &Settings) -> Result<(), CommandError> {
+    std::fs::create_dir_all(config_dir).map_err(|e| {
+        CommandError::new("configDirNotCreated")
+            .with("path", config_dir.display())
+            .with("reason", e)
+    })?;
+    let raw = serde_json::to_string_pretty(settings)
+        .map_err(|e| CommandError::new("settingsNotSaved").with("reason", e))?;
     std::fs::write(config_dir.join(SETTINGS_FILE), raw)
-        .map_err(|e| format!("не вдалося зберегти список проєктів: {e}"))
+        .map_err(|e| CommandError::new("settingsNotSaved").with("reason", e))
 }
 
 #[cfg(test)]

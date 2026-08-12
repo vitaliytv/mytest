@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 
 const invoke = vi.fn()
 const openDialog = vi.fn()
@@ -26,13 +27,14 @@ const SCENARIOS = {
 }
 
 /**
- * Tauri відхиляє команду рядком, а не `Error` — тести відтворюють саме таку форму.
- * @param {string} message - текст помилки з Rust-команди
+ * Rust-команда відхиляється дескриптором `CommandError` — тести відтворюють саме таку форму.
+ * @param {string} code - код помилки з `src-tauri/src/error.rs`
+ * @param {object} [params] - іменовані підстановки повідомлення
  * @returns {Promise<never>} відхилений проміс
  */
-function rejectAsTauri(message) {
-  // oxlint-disable-next-line prefer-promise-reject-errors -- Tauri віддає рядок, не Error
-  return Promise.reject(message)
+function rejectAsTauri(code, params = {}) {
+  // oxlint-disable-next-line prefer-promise-reject-errors -- Tauri віддає простий обʼєкт, не Error
+  return Promise.reject({ code, params })
 }
 
 /**
@@ -104,19 +106,6 @@ describe('useE2eScenarios — проєкти', () => {
     expect(state.projects.value).toEqual(PROJECTS)
     expect(state.selectedProject.value).toBe(MANAGER)
     expect(state.scenarios.value).toEqual(SCENARIOS[MANAGER])
-  })
-
-  it('appends the add-project entry to the dropdown options', async () => {
-    stubBackend()
-    const state = useE2eScenarios()
-
-    await state.loadProjects()
-
-    expect(state.projectOptions.value).toEqual([
-      { label: 'manager (site)', value: MANAGER },
-      { label: 'shop-front', value: SHOP },
-      { label: '+ Додати проєкт…', value: ADD_PROJECT_VALUE }
-    ])
   })
 
   it('starts empty when nothing is registered yet', async () => {
@@ -193,14 +182,16 @@ describe('useE2eScenarios — проєкти', () => {
   })
 
   it('surfaces the backend error when the directory is not a playwright project', async () => {
-    stubBackend({ overrides: { e2e_add_project: () => rejectAsTauri('у /w/x немає playwright.config.*') } })
+    stubBackend({
+      overrides: { e2e_add_project: () => rejectAsTauri('notPlaywrightProject', { path: '/w/x' }) }
+    })
     openDialog.mockResolvedValue('/w/x')
     const state = useE2eScenarios()
     await state.loadProjects()
 
     await state.addProject()
 
-    expect(state.projectError.value).toBe('у /w/x немає playwright.config.*')
+    expect(state.projectError.value).toEqual({ code: 'notPlaywrightProject', params: { path: '/w/x' } })
   })
 
   it('removes a project and follows the backend selection', async () => {
@@ -223,12 +214,17 @@ describe('useE2eScenarios — сценарії', () => {
   })
 
   it('surfaces scenario list errors and clears the list', async () => {
-    stubBackend({ overrides: { e2e_list_scenarios: () => rejectAsTauri('у проєкті немає каталогу e2e') } })
+    stubBackend({
+      overrides: { e2e_list_scenarios: () => rejectAsTauri('testDirMissing', { path: '/w/manager/site/e2e' }) }
+    })
     const state = useE2eScenarios()
 
     await state.loadProjects()
 
-    expect(state.listError.value).toBe('у проєкті немає каталогу e2e')
+    expect(state.listError.value).toEqual({
+      code: 'testDirMissing',
+      params: { path: '/w/manager/site/e2e' }
+    })
     expect(state.scenarios.value).toEqual([])
   })
 
@@ -296,17 +292,19 @@ describe('useE2eScenarios — сценарії', () => {
     expect(invoke).not.toHaveBeenCalledWith('e2e_read_feature', expect.anything())
     expect(state.availableLangs.value).toEqual([])
     expect(state.featureHtml.value).toBe('')
-    expect(state.featureError.value).toBe('')
+    expect(state.featureError.value).toBeNull()
   })
 
   it('surfaces feature read errors', async () => {
-    stubBackend({ overrides: { e2e_read_feature: () => rejectAsTauri('не вдалося прочитати tr.feature.md') } })
+    stubBackend({
+      overrides: { e2e_read_feature: () => rejectAsTauri('featureMissing', { path: '/w/tr.feature.md' }) }
+    })
     const state = useE2eScenarios()
     await state.loadProjects()
 
     await state.selectScenario('notify-plan')
 
-    expect(state.featureError.value).toBe('не вдалося прочитати tr.feature.md')
+    expect(state.featureError.value).toEqual({ code: 'featureMissing', params: { path: '/w/tr.feature.md' } })
     expect(state.featureHtml.value).toBe('')
   })
 
@@ -340,14 +338,14 @@ describe('useE2eScenarios — сценарії', () => {
   })
 
   it('surfaces run errors from the backend', async () => {
-    stubBackend({ overrides: { e2e_run_spec: () => rejectAsTauri('`bunx` не знайдено у PATH') } })
+    stubBackend({ overrides: { e2e_run_spec: () => rejectAsTauri('bunxNotFound') } })
     const state = useE2eScenarios()
     await state.loadProjects()
     await state.selectScenario('survey')
 
     await state.runSpec()
 
-    expect(state.runError.value).toBe('`bunx` не знайдено у PATH')
+    expect(state.runError.value).toEqual({ code: 'bunxNotFound', params: {} })
     expect(state.lastRun.value).toBeNull()
   })
 
@@ -361,5 +359,74 @@ describe('useE2eScenarios — сценарії', () => {
     await state.selectScenario('notify-plan')
 
     expect(state.lastRun.value).toBeNull()
+  })
+})
+
+describe('useE2eScenarios — звʼязок з мовою інтерфейсу', () => {
+  beforeEach(() => {
+    invoke.mockReset()
+    openDialog.mockReset()
+  })
+
+  it('starts the description in the interface language', async () => {
+    stubBackend()
+    const state = useE2eScenarios({ preferredLang: ref('tr') })
+    await state.loadProjects()
+
+    await state.selectScenario('notify-plan')
+
+    expect(state.lang.value).toBe('tr')
+    expect(invoke).toHaveBeenLastCalledWith('e2e_read_feature', {
+      project: MANAGER,
+      slug: 'notify-plan',
+      lang: 'tr'
+    })
+  })
+
+  it('falls back to the default description lang for an interface lang without descriptions', () => {
+    expect(useE2eScenarios({ preferredLang: ref('de') }).lang.value).toBe(E2E_LANGS[0])
+  })
+
+  it('re-reads the description when the interface language switches', async () => {
+    stubBackend()
+    const uiLocale = ref('uk')
+    const state = useE2eScenarios({ preferredLang: uiLocale })
+    await state.loadProjects()
+    await state.selectScenario('notify-plan')
+
+    uiLocale.value = 'en'
+    await flushPromises()
+
+    expect(state.lang.value).toBe('en')
+    expect(invoke).toHaveBeenLastCalledWith('e2e_read_feature', {
+      project: MANAGER,
+      slug: 'notify-plan',
+      lang: 'en'
+    })
+  })
+
+  it('keeps the description lang when the scenario has no description in the new interface language', async () => {
+    stubBackend()
+    const uiLocale = ref('en')
+    const state = useE2eScenarios({ preferredLang: uiLocale })
+    await state.loadProjects()
+    // `survey` існує лише англійською.
+    await state.selectScenario('survey')
+
+    uiLocale.value = 'tr'
+    await flushPromises()
+
+    expect(state.lang.value).toBe('en')
+  })
+
+  it('passes the translated picker title to the native dialog', async () => {
+    stubBackend()
+    openDialog.mockResolvedValue(null)
+    const state = useE2eScenarios({ pickerTitle: ref('Playwright proje dizini') })
+    await state.loadProjects()
+
+    await state.addProject()
+
+    expect(openDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Playwright proje dizini' }))
   })
 })

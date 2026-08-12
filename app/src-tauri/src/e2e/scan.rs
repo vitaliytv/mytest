@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::error::CommandError;
+
 use super::project::{validate_lang, LANGS};
 
 /// Розширення тест-файлів із дефолтного `testMatch` Playwright.
@@ -110,13 +112,10 @@ fn scenario_at(project: &Path, test_dir: &Path, spec_abs: &Path) -> Option<Scena
 }
 
 /// Перелічує сценарії проєкту — тест-файли під `testDir` із його `playwright.config.*`.
-pub fn list_scenarios(project: &Path) -> Result<Vec<Scenario>, String> {
+pub fn list_scenarios(project: &Path) -> Result<Vec<Scenario>, CommandError> {
     let test_dir = super::config::test_dir(project);
     if !test_dir.is_dir() {
-        return Err(format!(
-            "каталогу {} не існує — перевір testDir у playwright.config.*",
-            test_dir.display()
-        ));
+        return Err(CommandError::new("testDirMissing").with("path", test_dir.display()));
     }
 
     let mut scenarios = Vec::new();
@@ -153,13 +152,17 @@ pub fn list_scenarios(project: &Path) -> Result<Vec<Scenario>, String> {
 }
 
 /// Шлях до опису сценарію обраною мовою; помилка — мова невідома або файлу немає.
-pub fn feature_path(project: &Path, scenario: &Scenario, lang: &str) -> Result<PathBuf, String> {
+pub fn feature_path(
+    project: &Path,
+    scenario: &Scenario,
+    lang: &str,
+) -> Result<PathBuf, CommandError> {
     validate_lang(lang)?;
     let spec_abs = project.join(&scenario.spec);
     let path = feature_file(&spec_abs, lang)
-        .ok_or_else(|| format!("не вдалося визначити файл опису для {}", scenario.spec))?;
+        .ok_or_else(|| CommandError::new("featurePathUnknown").with("spec", &scenario.spec))?;
     if !path.is_file() {
-        return Err(format!("немає опису {}", path.display()));
+        return Err(CommandError::new("featureMissing").with("path", path.display()));
     }
     Ok(path)
 }
@@ -323,8 +326,12 @@ mod tests {
 
         let err = list_scenarios(tmp.path()).unwrap_err();
 
-        assert!(err.contains("testDir"), "{err}");
-        assert!(err.contains("e2e"), "{err}");
+        assert_eq!(err.code, "testDirMissing");
+        // Шлях у параметрі — саме той, що дав `testDir` конфіга, а не зашита конвенція.
+        assert!(
+            err.param("path").is_some_and(|p| p.ends_with("e2e")),
+            "{err:?}"
+        );
     }
 
     #[test]

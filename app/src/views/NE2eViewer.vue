@@ -8,7 +8,7 @@
           :model-value="selectedProject"
           :options="projectOptions"
           :title="selectedProject"
-          label="Проєкт"
+          :label="t('e2e.project')"
           class="col"
           emit-value
           map-options
@@ -18,7 +18,7 @@
         <q-btn
           v-if="selectedProject"
           @click="removeProject(selectedProject)"
-          :title="`Прибрати ${selectedProject} зі списку`"
+          :title="t('e2e.removeProject', { path: selectedProject })"
           icon="sym_o_close"
           size="sm"
           flat
@@ -27,12 +27,12 @@
       </div>
 
       <q-banner v-if="projectError" dense class="bg-negative text-white">
-        {{ projectError }}
+        {{ errorText(projectError) }}
       </q-banner>
       <q-separator />
 
       <q-banner v-if="listError" dense class="bg-negative text-white">
-        {{ listError }}
+        {{ errorText(listError) }}
       </q-banner>
 
       <q-inner-loading :showing="loadingList" />
@@ -54,7 +54,7 @@
       </q-list>
 
       <div v-else-if="!loadingList && !listError" class="q-pa-md text-grey-7">
-        {{ selectedProject ? 'Сценаріїв не знайдено' : 'Додай Playwright-проєкт у випадайці вгорі' }}
+        {{ selectedProject ? t('e2e.noScenarios') : t('e2e.noProject') }}
       </div>
     </div>
 
@@ -62,7 +62,7 @@
 
     <!-- ОПИС СЦЕНАРІЮ ТА ПРОГІН -->
     <div class="col column scroll q-pa-md q-gutter-md">
-      <div v-if="!selectedSlug" class="text-grey-7">Обери сценарій зі списку зліва</div>
+      <div v-if="!selectedSlug" class="text-grey-7">{{ t('e2e.pickScenario') }}</div>
 
       <template v-else>
         <!-- ПЕРЕМИКАЧ МОВИ ОПИСУ -->
@@ -73,6 +73,7 @@
             v-if="langOptions.length"
             @update:model-value="selectLang"
             :model-value="lang"
+            :aria-label="t('e2e.featureLang')"
             :options="langOptions"
             toggle-color="primary"
             no-caps
@@ -82,12 +83,12 @@
 
         <!-- MARKDOWN-ОПИС -->
         <q-banner v-if="featureError" dense class="bg-negative text-white">
-          {{ featureError }}
+          {{ errorText(featureError) }}
         </q-banner>
         <q-skeleton v-else-if="loadingFeature" type="text" height="200px" />
         <!-- Опис необовʼязковий: сценарій без жодного `.feature.md` показуємо як є. -->
         <div v-else-if="!langOptions.length" class="text-grey-7">
-          Опису немає — додай <code>uk.feature.md</code> поруч зі спекою
+          {{ t('e2e.noFeature', { file: `${lang}.feature.md` }) }}
         </div>
         <!-- eslint-disable-next-line vue/no-v-html — markdown-it з html:false екранує сирий HTML вводу -->
         <div v-else class="feature-md" v-html="featureHtml" />
@@ -98,7 +99,7 @@
             @click="runSpec"
             color="primary"
             icon="sym_o_play_arrow"
-            label="Run"
+            :label="t('e2e.run')"
             no-caps
             unelevated
             :loading="running"
@@ -110,16 +111,21 @@
 
         <!-- РЕЗУЛЬТАТ ОСТАННЬОГО ПРОГОНУ -->
         <q-banner v-if="runError" dense class="bg-negative text-white">
-          {{ runError }}
+          {{ errorText(runError) }}
         </q-banner>
 
         <template v-if="lastRun">
           <div class="text-caption text-grey-7">
-            <code>{{ lastRun.command }}</code> у <code>{{ lastRun.cwd }}</code>
+            <div>
+              {{ t('e2e.runCommand') }}: <code>{{ lastRun.command }}</code>
+            </div>
+            <div>
+              {{ t('e2e.runCwd') }}: <code>{{ lastRun.cwd }}</code>
+            </div>
           </div>
 
           <q-list v-if="lastRun.screenshots.length" bordered dense>
-            <q-item-label header>Скріншоти падіння</q-item-label>
+            <q-item-label header>{{ t('e2e.screenshots') }}</q-item-label>
             <q-item v-for="shot in lastRun.screenshots" :key="shot">
               <q-item-section class="text-caption">{{ shot }}</q-item-section>
             </q-item>
@@ -138,10 +144,15 @@
 </template>
 
 <script setup>
-import { useE2eScenarios } from '../composables/use-e2e-scenarios.js'
+import { useI18n } from 'vue-i18n'
+import { useCommandErrorText } from '../composables/use-command-error.js'
+import { ADD_PROJECT_VALUE, useE2eScenarios } from '../composables/use-e2e-scenarios.js'
+
+const { t, locale } = useI18n()
+const errorText = useCommandErrorText()
 
 const {
-  projectOptions,
+  projects,
   selectedProject,
   scenarios,
   selectedSlug,
@@ -162,16 +173,26 @@ const {
   selectScenario,
   selectLang,
   runSpec
-} = useE2eScenarios()
+  // Опис сценарію стартує мовою інтерфейсу і слідує за її перемиканням.
+} = useE2eScenarios({ preferredLang: locale, pickerTitle: computed(() => t('e2e.pickerTitle')) })
+
+// Пункт «Додати проєкт…» живе в тому ж списку, тож випадайка лишається одним елементом UI.
+const projectOptions = computed(() => [
+  ...projects.value.map(item => ({ label: item.label, value: item.path })),
+  { label: t('e2e.addProject'), value: ADD_PROJECT_VALUE }
+])
 
 const langOptions = computed(() => availableLangs.value.map(value => ({ label: value, value })))
 
 const runStatus = computed(() => {
-  if (running.value) return { color: 'grey-7', icon: 'sym_o_hourglass_top', label: 'Running…' }
+  if (running.value) return { color: 'grey-7', icon: 'sym_o_hourglass_top', label: t('e2e.running') }
   if (!lastRun.value) return null
-  return lastRun.value.success
-    ? { color: 'positive', icon: 'sym_o_check_circle', label: 'Passed' }
-    : { color: 'negative', icon: 'sym_o_error', label: `Failed (exit ${lastRun.value.exitCode ?? 'signal'})` }
+  if (lastRun.value.success) return { color: 'positive', icon: 'sym_o_check_circle', label: t('e2e.passed') }
+
+  const { exitCode } = lastRun.value
+  const label =
+    exitCode === null || exitCode === undefined ? t('e2e.failedBySignal') : t('e2e.failedWithCode', { code: exitCode })
+  return { color: 'negative', icon: 'sym_o_error', label }
 })
 
 onMounted(loadProjects)

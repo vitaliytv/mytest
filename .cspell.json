@@ -1,6 +1,6 @@
 {
   "version": "0.2",
-  "language": "en,uk,ru-ru,nitra",
+  "language": "en,uk,ru-ru,tr,nitra",
   "ignorePaths": [
     "**/node_modules/**",
     "**/vscode-extension/**",
@@ -22,9 +22,7 @@
     "docs/ci4/manifest.json",
     "README.md"
   ],
-  "import": [
-    "@nitra/cspell-dict/cspell-ext.json"
-  ],
+  "import": ["@nitra/cspell-dict/cspell-ext.json"],
   "words": [
     "adrs",
     "Adrs",
@@ -196,6 +194,7 @@
     "ігнор",
     "інбоксу",
     "інстансу",
+    "інстансом",
     "існуючі",
     "існуючому",
     "існючих",
@@ -212,6 +211,8 @@
     "кодбейзу",
     "коміті",
     "комітується",
+    "композабла",
+    "композаблів",
     "конфіга",
     "конфізі",
     "Кросплатформений",
@@ -350,6 +351,7 @@
     "фронтенд",
     "фронтендом",
     "фронтенду",
+    "фронтенді",
     "хардкоду",
     "хелпер",
     "хелперами",
