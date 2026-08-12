@@ -21,10 +21,11 @@ const PROJECTS = [
 
 const SCENARIOS = {
   [MANAGER]: [
-    { slug: 'notify-plan', langs: ['uk', 'en', 'tr'] },
-    { slug: 'survey', langs: ['en'] }
+    { slug: 'notify-plan', spec: 'e2e/notify-plan/spec.js', langs: ['uk', 'en', 'tr'] },
+    { slug: 'survey', spec: 'e2e/survey/spec.js', langs: ['en'] },
+    { slug: 'smoke', spec: 'tests/e2e/smoke.spec.js', langs: [] }
   ],
-  [SHOP]: [{ slug: 'checkout', langs: ['uk'] }]
+  [SHOP]: [{ slug: 'checkout', spec: 'e2e/checkout/spec.js', langs: ['uk'] }]
 }
 
 const PASSED_RUN = {
@@ -144,12 +145,36 @@ describe('NE2eViewer', () => {
     expect(wrapper.text()).not.toContain('notify-plan')
   })
 
-  it('shows the backend error when the project has no e2e directory', async () => {
-    stubInvoke({ e2e_list_scenarios: () => rejectAsTauri('у проєкті немає каталогу e2e') })
+  it('shows the backend error when the test dir from the config is missing', async () => {
+    stubInvoke({
+      e2e_list_scenarios: () => rejectAsTauri('каталогу /w/manager/site/e2e не існує — перевір testDir')
+    })
 
     const wrapper = await mountViewer()
 
-    expect(wrapper.text()).toContain('у проєкті немає каталогу e2e')
+    expect(wrapper.text()).toContain('перевір testDir')
+  })
+
+  it('shows the spec path of every scenario', async () => {
+    stubInvoke()
+
+    const wrapper = await mountViewer()
+
+    expect(wrapper.text()).toContain('e2e/notify-plan/spec.js')
+    expect(wrapper.text()).toContain('tests/e2e/smoke.spec.js')
+  })
+
+  it('keeps a scenario without descriptions usable instead of erroring', async () => {
+    stubInvoke()
+    const wrapper = await mountViewer()
+
+    await wrapper.findAll('.q-list .q-item')[2].trigger('click')
+    await flushPromises()
+
+    expect(invoke).not.toHaveBeenCalledWith('e2e_read_feature', expect.anything())
+    expect(wrapper.findAll('.q-btn-toggle .q-btn')).toEqual([])
+    expect(wrapper.text()).toContain('Опису немає')
+    expect(wrapper.findAll('button').some(btn => btn.text().includes('Run'))).toBe(true)
   })
 
   it('renders the feature markdown of the clicked scenario as html', async () => {

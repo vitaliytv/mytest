@@ -18,10 +18,11 @@ const PROJECTS = [
 
 const SCENARIOS = {
   [MANAGER]: [
-    { slug: 'notify-plan', langs: ['uk', 'en', 'tr'] },
-    { slug: 'survey', langs: ['en'] }
+    { slug: 'notify-plan', spec: 'e2e/notify-plan/spec.js', langs: ['uk', 'en', 'tr'] },
+    { slug: 'smoke', spec: 'e2e/smoke.spec.js', langs: [] },
+    { slug: 'survey', spec: 'tests/e2e/survey.spec.js', langs: ['en'] }
   ],
-  [SHOP]: [{ slug: 'checkout', langs: ['uk'] }]
+  [SHOP]: [{ slug: 'checkout', spec: 'e2e/checkout/spec.js', langs: ['uk'] }]
 }
 
 /**
@@ -283,6 +284,19 @@ describe('useE2eScenarios — сценарії', () => {
     await state.selectScenario('survey')
 
     expect(state.availableLangs.value).toEqual(['en'])
+  })
+
+  it('does not read a description for a scenario that has none', async () => {
+    stubBackend()
+    const state = useE2eScenarios()
+    await state.loadProjects()
+
+    await state.selectScenario('smoke')
+
+    expect(invoke).not.toHaveBeenCalledWith('e2e_read_feature', expect.anything())
+    expect(state.availableLangs.value).toEqual([])
+    expect(state.featureHtml.value).toBe('')
+    expect(state.featureError.value).toBe('')
   })
 
   it('surfaces feature read errors', async () => {

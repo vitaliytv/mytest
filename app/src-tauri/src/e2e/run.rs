@@ -32,14 +32,9 @@ pub struct RunOutcome {
     pub screenshots: Vec<String>,
 }
 
-/// Аргумент Playwright для сценарію — шлях відносно каталогу проєкту.
-pub fn spec_arg(slug: &str) -> String {
-    format!("e2e/{slug}/spec.js")
-}
-
 /// Людиночитний рядок команди для показу в UI.
-pub fn command_line(slug: &str) -> String {
-    format!("bunx playwright test {}", spec_arg(slug))
+pub fn command_line(spec: &str) -> String {
+    format!("bunx playwright test {spec}")
 }
 
 /// Збирає `.png` з `test-results`, змінені не раніше за `since` — тобто саме цим прогоном.
@@ -73,10 +68,11 @@ pub fn collect_screenshots(test_results_dir: &Path, since: SystemTime) -> Vec<St
     found
 }
 
-/// Запускає `bunx playwright test e2e/<slug>/spec.js` у `project_dir` і повертає результат прогону.
-pub async fn run_spec(project_dir: &Path, slug: &str) -> Result<RunOutcome, String> {
-    super::project::validate_slug(slug)?;
-
+/// Запускає `bunx playwright test <spec>` у `project_dir` і повертає результат прогону.
+///
+/// `spec` — шлях відносно проєкту, який дало сканування ([`super::scan`]), а не рядок із UI:
+/// сюди він приходить уже зіставленим із реально знайденим файлом.
+pub async fn run_spec(project_dir: &Path, spec: &str) -> Result<RunOutcome, String> {
     if !project_dir.is_dir() {
         return Err(format!(
             "каталог {} не існує — перевір шлях до проєкту",
@@ -88,7 +84,7 @@ pub async fn run_spec(project_dir: &Path, slug: &str) -> Result<RunOutcome, Stri
     let output = tokio::time::timeout(
         RUN_TIMEOUT,
         tokio::process::Command::new("bunx")
-            .args(["playwright", "test", &spec_arg(slug)])
+            .args(["playwright", "test", spec])
             .current_dir(project_dir)
             // Без kill_on_drop таймаут лише кидає майбутнє, а playwright (і піднятий ним
             // vite-webServer) лишається жити сиротою до перезапуску застосунку.
@@ -111,7 +107,7 @@ pub async fn run_spec(project_dir: &Path, slug: &str) -> Result<RunOutcome, Stri
     })?;
 
     Ok(RunOutcome {
-        command: command_line(slug),
+        command: command_line(spec),
         cwd: project_dir.display().to_string(),
         exit_code: output.status.code(),
         success: output.status.success(),
@@ -132,11 +128,14 @@ mod tests {
     }
 
     #[test]
-    fn spec_arg_is_relative_to_project_root() {
-        assert_eq!(spec_arg("notify-plan"), "e2e/notify-plan/spec.js");
+    fn command_line_repeats_the_spec_path_as_given() {
         assert_eq!(
-            command_line("notify-plan"),
+            command_line("e2e/notify-plan/spec.js"),
             "bunx playwright test e2e/notify-plan/spec.js"
+        );
+        assert_eq!(
+            command_line("tests/e2e/notify-pagination.spec.js"),
+            "bunx playwright test tests/e2e/notify-pagination.spec.js"
         );
     }
 
@@ -195,16 +194,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn run_spec_rejects_invalid_slug_before_touching_fs() {
-        assert!(run_spec(Path::new("/nonexistent"), "../etc").await.is_err());
-    }
-
-    #[tokio::test]
     async fn run_spec_reports_missing_project_dir() {
         let tmp = tempfile::tempdir().unwrap();
         let missing = tmp.path().join("site");
 
-        let err = run_spec(&missing, "notify-plan").await.unwrap_err();
+        let err = run_spec(&missing, "e2e/notify-plan/spec.js")
+            .await
+            .unwrap_err();
 
         assert!(err.contains(&missing.display().to_string()), "{err}");
     }

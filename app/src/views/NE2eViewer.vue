@@ -48,7 +48,7 @@
           active-class="bg-primary text-white">
           <q-item-section>
             <q-item-label>{{ scenario.slug }}</q-item-label>
-            <q-item-label caption>{{ scenario.langs.join(' · ') || '—' }}</q-item-label>
+            <q-item-label caption :title="scenario.spec">{{ scenario.spec }}</q-item-label>
           </q-item-section>
         </q-item>
       </q-list>
@@ -70,6 +70,7 @@
           <div class="text-h6">{{ selectedSlug }}</div>
           <q-space />
           <q-btn-toggle
+            v-if="langOptions.length"
             @update:model-value="selectLang"
             :model-value="lang"
             :options="langOptions"
@@ -84,6 +85,10 @@
           {{ featureError }}
         </q-banner>
         <q-skeleton v-else-if="loadingFeature" type="text" height="200px" />
+        <!-- Опис необовʼязковий: сценарій без жодного `.feature.md` показуємо як є. -->
+        <div v-else-if="!langOptions.length" class="text-grey-7">
+          Опису немає — додай <code>uk.feature.md</code> поруч зі спекою
+        </div>
         <!-- eslint-disable-next-line vue/no-v-html — markdown-it з html:false екранує сирий HTML вводу -->
         <div v-else class="feature-md" v-html="featureHtml" />
 
