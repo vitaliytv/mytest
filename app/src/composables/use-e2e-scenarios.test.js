@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 const invoke = vi.fn()
@@ -12,13 +13,14 @@ const SCENARIOS = [
 ]
 
 /**
- * Tauri відхиляє команду рядком, а не `Error` — тести відтворюють саме таку форму.
- * @param {string} message - текст помилки з Rust-команди
+ * Rust-команда відхиляється дескриптором `CommandError`, а не `Error` — тести відтворюють саме таку форму.
+ * @param {string} code - код помилки з `src-tauri/src/error.rs`
+ * @param {object} [params] - іменовані підстановки повідомлення
  * @returns {Promise<never>} відхилений проміс
  */
-function rejectAsTauri(message) {
-  // oxlint-disable-next-line prefer-promise-reject-errors -- Tauri віддає рядок, не Error
-  return Promise.reject(message)
+function rejectAsTauri(code, params = {}) {
+  // oxlint-disable-next-line prefer-promise-reject-errors -- Tauri віддає простий об'єкт, не Error
+  return Promise.reject({ code, params })
 }
 
 /**
@@ -77,19 +79,22 @@ describe('useE2eScenarios', () => {
 
     expect(state.repoRoot.value).toBe('/srv/manager')
     expect(state.scenarios.value).toEqual(SCENARIOS)
-    expect(state.listError.value).toBe('')
+    expect(state.listError.value).toBeNull()
     expect(state.loadingList.value).toBe(false)
   })
 
-  it('surfaces list errors and clears the list', async () => {
+  it('surfaces list errors as translatable descriptors and clears the list', async () => {
     stubInvoke({
-      e2e_repo_root: () => rejectAsTauri('MYTEST_MANAGER_REPO не задано')
+      e2e_repo_root: () => rejectAsTauri('repoNotConfigured', { env: 'MYTEST_MANAGER_REPO' })
     })
     const state = useE2eScenarios()
 
     await state.loadScenarios()
 
-    expect(state.listError.value).toBe('MYTEST_MANAGER_REPO не задано')
+    expect(state.listError.value).toEqual({
+      code: 'repoNotConfigured',
+      params: { env: 'MYTEST_MANAGER_REPO' }
+    })
     expect(state.scenarios.value).toEqual([])
   })
 
@@ -144,14 +149,15 @@ describe('useE2eScenarios', () => {
   it('surfaces feature read errors', async () => {
     stubInvoke({
       ...defaultHandlers(),
-      e2e_read_feature: () => rejectAsTauri('не вдалося прочитати tr.feature.md')
+      e2e_read_feature: () => rejectAsTauri('featureUnreadable', { path: '/srv/uk.feature.md', reason: 'ENOENT' })
     })
     const state = useE2eScenarios()
     await state.loadScenarios()
 
     await state.selectScenario('notify-plan')
 
-    expect(state.featureError.value).toBe('не вдалося прочитати tr.feature.md')
+    expect(state.featureError.value.code).toBe('featureUnreadable')
+    expect(state.featureError.value.params.path).toBe('/srv/uk.feature.md')
     expect(state.featureHtml.value).toBe('')
   })
 
@@ -186,7 +192,7 @@ describe('useE2eScenarios', () => {
   it('surfaces run errors from the backend', async () => {
     stubInvoke({
       ...defaultHandlers(),
-      e2e_run_spec: () => rejectAsTauri('`bunx` не знайдено у PATH')
+      e2e_run_spec: () => rejectAsTauri('bunxNotFound')
     })
     const state = useE2eScenarios()
     await state.loadScenarios()
@@ -194,8 +200,53 @@ describe('useE2eScenarios', () => {
 
     await state.runSpec()
 
-    expect(state.runError.value).toBe('`bunx` не знайдено у PATH')
+    expect(state.runError.value).toEqual({ code: 'bunxNotFound', params: {} })
     expect(state.lastRun.value).toBeNull()
+  })
+
+  it('starts the description in the interface language', async () => {
+    stubInvoke(defaultHandlers())
+    const state = useE2eScenarios(ref('tr'))
+    await state.loadScenarios()
+
+    await state.selectScenario('notify-plan')
+
+    expect(state.lang.value).toBe('tr')
+    expect(invoke).toHaveBeenLastCalledWith('e2e_read_feature', { slug: 'notify-plan', lang: 'tr' })
+  })
+
+  it('falls back to the default description lang for an interface lang without descriptions', () => {
+    const state = useE2eScenarios(ref('de'))
+
+    expect(state.lang.value).toBe(E2E_LANGS[0])
+  })
+
+  it('re-reads the description when the interface language switches', async () => {
+    stubInvoke(defaultHandlers())
+    const uiLocale = ref('uk')
+    const state = useE2eScenarios(uiLocale)
+    await state.loadScenarios()
+    await state.selectScenario('notify-plan')
+
+    uiLocale.value = 'en'
+    await flushPromises()
+
+    expect(state.lang.value).toBe('en')
+    expect(invoke).toHaveBeenLastCalledWith('e2e_read_feature', { slug: 'notify-plan', lang: 'en' })
+  })
+
+  it('keeps the description lang when the scenario has no description in the new interface language', async () => {
+    stubInvoke(defaultHandlers())
+    const uiLocale = ref('en')
+    const state = useE2eScenarios(uiLocale)
+    await state.loadScenarios()
+    // `survey` існує лише англійською.
+    await state.selectScenario('survey')
+
+    uiLocale.value = 'tr'
+    await flushPromises()
+
+    expect(state.lang.value).toBe('en')
   })
 
   it('clears the previous run result when another scenario is selected', async () => {

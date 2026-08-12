@@ -7,6 +7,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::repo::{validate_slug, LANGS};
+use crate::error::CommandError;
 
 /// Один e2e-сценарій: каталог зі `spec.js` і набором наявних мовних описів.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -18,12 +19,11 @@ pub struct Scenario {
 }
 
 /// Перелічує сценарії в каталозі `site/e2e`, відсортовані за `slug`.
-pub fn list_scenarios(e2e_dir: &Path) -> Result<Vec<Scenario>, String> {
+pub fn list_scenarios(e2e_dir: &Path) -> Result<Vec<Scenario>, CommandError> {
     let entries = std::fs::read_dir(e2e_dir).map_err(|e| {
-        format!(
-            "не вдалося прочитати {}: {e} — перевір шлях до репозиторію manager",
-            e2e_dir.display()
-        )
+        CommandError::new("scenarioDirUnreadable")
+            .with("path", e2e_dir.display())
+            .with("reason", e)
     })?;
 
     let mut scenarios = Vec::new();
@@ -74,8 +74,15 @@ mod tests {
     fn missing_dir_reports_path_in_error() {
         let tmp = tempfile::tempdir().unwrap();
         let missing = tmp.path().join("e2e");
+
         let err = list_scenarios(&missing).unwrap_err();
-        assert!(err.contains(&missing.display().to_string()), "{err}");
+
+        assert_eq!(err.code, "scenarioDirUnreadable");
+        assert_eq!(
+            err.param("path"),
+            Some(missing.display().to_string().as_str())
+        );
+        assert!(err.param("reason").is_some());
     }
 
     #[test]

@@ -8,6 +8,8 @@ use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 
+use crate::error::CommandError;
+
 /// Верхня межа одного прогону — без неї зависла збірка/`webServer` лишає UI у стані «Running» назавжди.
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -74,14 +76,11 @@ pub fn collect_screenshots(test_results_dir: &Path, since: SystemTime) -> Vec<St
 }
 
 /// Запускає `bunx playwright test e2e/<slug>/spec.js` у `site_dir` і повертає результат прогону.
-pub async fn run_spec(site_dir: &Path, slug: &str) -> Result<RunOutcome, String> {
+pub async fn run_spec(site_dir: &Path, slug: &str) -> Result<RunOutcome, CommandError> {
     super::repo::validate_slug(slug)?;
 
     if !site_dir.is_dir() {
-        return Err(format!(
-            "каталог {} не існує — перевір шлях до репозиторію manager",
-            site_dir.display()
-        ));
+        return Err(CommandError::new("siteDirMissing").with("path", site_dir.display()));
     }
 
     let started_at = SystemTime::now();
@@ -96,18 +95,10 @@ pub async fn run_spec(site_dir: &Path, slug: &str) -> Result<RunOutcome, String>
             .output(),
     )
     .await
-    .map_err(|_| {
-        format!(
-            "прогін не завершився за {} с і був перерваний",
-            RUN_TIMEOUT.as_secs()
-        )
-    })?
+    .map_err(|_| CommandError::new("runTimeout").with("seconds", RUN_TIMEOUT.as_secs()))?
     .map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => {
-            "`bunx` не знайдено у PATH — постав bun і виконай `bun install` у manager/site"
-                .to_owned()
-        }
-        _ => format!("не вдалося запустити playwright: {e}"),
+        std::io::ErrorKind::NotFound => CommandError::new("bunxNotFound"),
+        _ => CommandError::new("playwrightSpawnFailed").with("reason", e),
     })?;
 
     Ok(RunOutcome {
@@ -196,7 +187,11 @@ mod tests {
 
     #[tokio::test]
     async fn run_spec_rejects_invalid_slug_before_touching_fs() {
-        assert!(run_spec(Path::new("/nonexistent"), "../etc").await.is_err());
+        let err = run_spec(Path::new("/nonexistent"), "../etc")
+            .await
+            .unwrap_err();
+
+        assert_eq!(err.code, "invalidSlug");
     }
 
     #[tokio::test]
@@ -206,6 +201,10 @@ mod tests {
 
         let err = run_spec(&missing, "notify-plan").await.unwrap_err();
 
-        assert!(err.contains(&missing.display().to_string()), "{err}");
+        assert_eq!(err.code, "siteDirMissing");
+        assert_eq!(
+            err.param("path"),
+            Some(missing.display().to_string().as_str())
+        );
     }
 }

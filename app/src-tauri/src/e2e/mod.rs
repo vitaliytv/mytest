@@ -12,31 +12,36 @@ mod scan;
 pub use run::RunOutcome;
 pub use scan::Scenario;
 
+use crate::error::CommandError;
+
 /// Абсолютний шлях до налаштованого репозиторію `manager` — UI показує його і в помилках.
 #[tauri::command]
-pub async fn e2e_repo_root() -> Result<String, String> {
+pub async fn e2e_repo_root() -> Result<String, CommandError> {
     Ok(repo::repo_root()?.display().to_string())
 }
 
 /// Список сценаріїв (каталоги `site/e2e/*/spec.js`) із наявними мовами описів.
 #[tauri::command]
-pub async fn e2e_list_scenarios() -> Result<Vec<Scenario>, String> {
+pub async fn e2e_list_scenarios() -> Result<Vec<Scenario>, CommandError> {
     let root = repo::repo_root()?;
     scan::list_scenarios(&repo::e2e_dir(&root))
 }
 
 /// Вміст `site/e2e/<slug>/<lang>.feature.md` як текст — рендер у HTML лишається на боці UI.
 #[tauri::command]
-pub async fn e2e_read_feature(slug: String, lang: String) -> Result<String, String> {
+pub async fn e2e_read_feature(slug: String, lang: String) -> Result<String, CommandError> {
     let root = repo::repo_root()?;
     let path = repo::feature_path(&root, &slug, &lang)?;
-    std::fs::read_to_string(&path)
-        .map_err(|e| format!("не вдалося прочитати {}: {e}", path.display()))
+    std::fs::read_to_string(&path).map_err(|e| {
+        CommandError::new("featureUnreadable")
+            .with("path", path.display())
+            .with("reason", e)
+    })
 }
 
 /// Запускає `bunx playwright test e2e/<slug>/spec.js` у `<manager>/site` і повертає результат прогону.
 #[tauri::command]
-pub async fn e2e_run_spec(slug: String) -> Result<RunOutcome, String> {
+pub async fn e2e_run_spec(slug: String) -> Result<RunOutcome, CommandError> {
     let root = repo::repo_root()?;
     run::run_spec(&repo::site_dir(&root), &slug).await
 }

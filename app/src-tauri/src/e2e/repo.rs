@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::error::CommandError;
+
 /// Змінна оточення з абсолютним шляхом до кореня репозиторію `manager`.
 pub const REPO_ENV: &str = "MYTEST_MANAGER_REPO";
 
@@ -15,25 +17,23 @@ pub const LANGS: [&str; 3] = ["uk", "en", "tr"];
 const MAX_SLUG_LEN: usize = 100;
 
 /// Перетворює сире значення конфігурації на корінь репозиторію: порожнє чи відносне — помилка.
-pub fn repo_root_from(raw: Option<&str>) -> Result<PathBuf, String> {
+pub fn repo_root_from(raw: Option<&str>) -> Result<PathBuf, CommandError> {
     let value = raw
         .map(str::trim)
         .filter(|v| !v.is_empty())
-        .ok_or_else(|| {
-            format!("{REPO_ENV} не задано — вкажи абсолютний шлях до репозиторію manager")
-        })?;
+        .ok_or_else(|| CommandError::new("repoNotConfigured").with("env", REPO_ENV))?;
 
     let path = PathBuf::from(value);
     if !path.is_absolute() {
-        return Err(format!(
-            "{REPO_ENV} має бути абсолютним шляхом, отримано: {value}"
-        ));
+        return Err(CommandError::new("repoNotAbsolute")
+            .with("env", REPO_ENV)
+            .with("value", value));
     }
     Ok(path)
 }
 
 /// Читає корінь репозиторію `manager` зі змінної оточення [`REPO_ENV`].
-pub fn repo_root() -> Result<PathBuf, String> {
+pub fn repo_root() -> Result<PathBuf, CommandError> {
     repo_root_from(std::env::var(REPO_ENV).ok().as_deref())
 }
 
@@ -48,33 +48,33 @@ pub fn e2e_dir(root: &Path) -> PathBuf {
 }
 
 /// Пропускає лише `slug` вигляду `notify-plan`: без роздільників шляху, `..` і верхнього регістру.
-pub fn validate_slug(slug: &str) -> Result<(), String> {
-    if slug.is_empty() || slug.len() > MAX_SLUG_LEN {
-        return Err(format!("некоректний slug сценарію: {slug:?}"));
+pub fn validate_slug(slug: &str) -> Result<(), CommandError> {
+    let ok = !slug.is_empty()
+        && slug.len() <= MAX_SLUG_LEN
+        && slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+
+    if ok {
+        Ok(())
+    } else {
+        Err(CommandError::new("invalidSlug").with("slug", slug))
     }
-    if !slug
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
-    {
-        return Err(format!("некоректний slug сценарію: {slug:?}"));
-    }
-    Ok(())
 }
 
 /// Пропускає лише мови зі списку [`LANGS`].
-pub fn validate_lang(lang: &str) -> Result<(), String> {
+pub fn validate_lang(lang: &str) -> Result<(), CommandError> {
     if LANGS.contains(&lang) {
         Ok(())
     } else {
-        Err(format!(
-            "непідтримувана мова: {lang:?} (доступні: {})",
-            LANGS.join(", ")
-        ))
+        Err(CommandError::new("unsupportedLang")
+            .with("lang", lang)
+            .with("supported", LANGS.join(", ")))
     }
 }
 
 /// Шлях до `site/e2e/<slug>/<lang>.feature.md` після валідації обох сегментів.
-pub fn feature_path(root: &Path, slug: &str, lang: &str) -> Result<PathBuf, String> {
+pub fn feature_path(root: &Path, slug: &str, lang: &str) -> Result<PathBuf, CommandError> {
     validate_slug(slug)?;
     validate_lang(lang)?;
     Ok(e2e_dir(root).join(slug).join(format!("{lang}.feature.md")))
@@ -86,15 +86,19 @@ mod tests {
 
     #[test]
     fn repo_root_from_rejects_missing_and_blank() {
-        assert!(repo_root_from(None).is_err());
-        assert!(repo_root_from(Some("")).is_err());
-        assert!(repo_root_from(Some("   ")).is_err());
+        for raw in [None, Some(""), Some("   ")] {
+            let err = repo_root_from(raw).unwrap_err();
+            assert_eq!(err.code, "repoNotConfigured");
+            assert_eq!(err.param("env"), Some(REPO_ENV));
+        }
     }
 
     #[test]
     fn repo_root_from_rejects_relative_path() {
         let err = repo_root_from(Some("../manager")).unwrap_err();
-        assert!(err.contains("абсолютним"), "{err}");
+
+        assert_eq!(err.code, "repoNotAbsolute");
+        assert_eq!(err.param("value"), Some("../manager"));
     }
 
     #[test]
@@ -131,7 +135,9 @@ mod tests {
             "a b",
             "a.b",
         ] {
-            assert!(validate_slug(slug).is_err(), "{slug:?} мав бути відхилений");
+            let err = validate_slug(slug).unwrap_err();
+            assert_eq!(err.code, "invalidSlug", "{slug:?} мав бути відхилений");
+            assert_eq!(err.param("slug"), Some(slug));
         }
     }
 
@@ -145,7 +151,12 @@ mod tests {
         for lang in LANGS {
             assert!(validate_lang(lang).is_ok(), "{lang}");
         }
-        assert!(validate_lang("ru").is_err());
+
+        let err = validate_lang("ru").unwrap_err();
+        assert_eq!(err.code, "unsupportedLang");
+        assert_eq!(err.param("lang"), Some("ru"));
+        assert_eq!(err.param("supported"), Some("uk, en, tr"));
+
         assert!(validate_lang("../uk").is_err());
     }
 

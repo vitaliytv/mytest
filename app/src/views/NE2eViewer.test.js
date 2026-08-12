@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { mountQuasar } from '../test-utils/quasar.js'
+import { mountI18n } from '../test-utils/i18n.js'
 
 const invoke = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args) => invoke(...args) }))
@@ -32,13 +32,14 @@ const FAILED_RUN = {
 }
 
 /**
- * Tauri відхиляє команду рядком, а не `Error` — тести відтворюють саме таку форму.
- * @param {string} message - текст помилки з Rust-команди
+ * Rust-команда відхиляється дескриптором `CommandError` — тести відтворюють саме таку форму.
+ * @param {string} code - код помилки з `src-tauri/src/error.rs`
+ * @param {object} [params] - іменовані підстановки повідомлення
  * @returns {Promise<never>} відхилений проміс
  */
-function rejectAsTauri(message) {
-  // oxlint-disable-next-line prefer-promise-reject-errors -- Tauri віддає рядок, не Error
-  return Promise.reject(message)
+function rejectAsTauri(code, params = {}) {
+  // oxlint-disable-next-line prefer-promise-reject-errors -- Tauri віддає простий об'єкт, не Error
+  return Promise.reject({ code, params })
 }
 
 /**
@@ -58,12 +59,13 @@ function stubInvoke(overrides = {}) {
 
 /**
  * Монтує екран і дочікується початкового завантаження списку.
- * @returns {Promise<object>} wrapper компонента
+ * @param {string} [locale] - мова інтерфейсу
+ * @returns {Promise<object>} wrapper і інстанс i18n
  */
-async function mountViewer() {
-  const wrapper = mountQuasar(NE2eViewer)
+async function mountViewer(locale = 'uk') {
+  const mounted = mountI18n(NE2eViewer, { locale })
   await flushPromises()
-  return wrapper
+  return mounted
 }
 
 describe('NE2eViewer', () => {
@@ -74,24 +76,38 @@ describe('NE2eViewer', () => {
   it('shows the configured repo root and the scenario list', async () => {
     stubInvoke()
 
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     expect(wrapper.text()).toContain('/srv/manager')
     expect(wrapper.text()).toContain('notify-plan')
     expect(wrapper.text()).toContain('survey')
   })
 
-  it('shows the backend error when the repo is not configured', async () => {
-    stubInvoke({ e2e_repo_root: () => rejectAsTauri('MYTEST_MANAGER_REPO не задано') })
+  it('translates the backend error code into the interface language', async () => {
+    stubInvoke({
+      e2e_repo_root: () => rejectAsTauri('repoNotConfigured', { env: 'MYTEST_MANAGER_REPO' })
+    })
 
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     expect(wrapper.text()).toContain('MYTEST_MANAGER_REPO не задано')
   })
 
+  it('re-translates a shown error when the interface language switches', async () => {
+    stubInvoke({
+      e2e_repo_root: () => rejectAsTauri('repoNotConfigured', { env: 'MYTEST_MANAGER_REPO' })
+    })
+    const { wrapper, i18n } = await mountViewer()
+
+    i18n.global.locale.value = 'en'
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('MYTEST_MANAGER_REPO is not set')
+  })
+
   it('renders the feature markdown of the clicked scenario as html', async () => {
     stubInvoke()
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     await wrapper.findAll('.q-item')[0].trigger('click')
     await flushPromises()
@@ -100,9 +116,19 @@ describe('NE2eViewer', () => {
     expect(wrapper.text()).toContain('Опис мовою uk')
   })
 
+  it('reads the description in the interface language', async () => {
+    stubInvoke()
+    const { wrapper } = await mountViewer('tr')
+
+    await wrapper.findAll('.q-item')[0].trigger('click')
+    await flushPromises()
+
+    expect(invoke).toHaveBeenLastCalledWith('e2e_read_feature', { slug: 'notify-plan', lang: 'tr' })
+  })
+
   it('re-reads the feature file when another lang is picked', async () => {
     stubInvoke()
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
     await wrapper.findAll('.q-item')[0].trigger('click')
     await flushPromises()
 
@@ -116,7 +142,7 @@ describe('NE2eViewer', () => {
 
   it('offers only the langs the scenario actually has', async () => {
     stubInvoke()
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
 
     await wrapper.findAll('.q-item')[1].trigger('click')
     await flushPromises()
@@ -127,23 +153,23 @@ describe('NE2eViewer', () => {
 
   it('reports a passing run', async () => {
     stubInvoke({ e2e_run_spec: () => PASSED_RUN })
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer()
     await wrapper.findAll('.q-item')[0].trigger('click')
     await flushPromises()
 
     await wrapper
       .findAll('button')
-      .find(btn => btn.text().includes('Run'))
+      .find(btn => btn.text().includes('Запустити'))
       .trigger('click')
     await flushPromises()
 
     expect(invoke).toHaveBeenLastCalledWith('e2e_run_spec', { slug: 'notify-plan' })
-    expect(wrapper.text()).toContain('Passed')
+    expect(wrapper.text()).toContain('Пройдено')
   })
 
   it('reports a failing run with the exit code and screenshot path', async () => {
     stubInvoke({ e2e_run_spec: () => FAILED_RUN })
-    const wrapper = await mountViewer()
+    const { wrapper } = await mountViewer('en')
     await wrapper.findAll('.q-item')[0].trigger('click')
     await flushPromises()
 
@@ -157,9 +183,9 @@ describe('NE2eViewer', () => {
     expect(wrapper.text()).toContain('test-failed-1.png')
   })
 
-  it('shows the spawn error when playwright cannot be started', async () => {
-    stubInvoke({ e2e_run_spec: () => rejectAsTauri('`bunx` не знайдено у PATH') })
-    const wrapper = await mountViewer()
+  it('reports a run killed by a signal without an exit code', async () => {
+    stubInvoke({ e2e_run_spec: () => ({ ...FAILED_RUN, exitCode: null }) })
+    const { wrapper } = await mountViewer('en')
     await wrapper.findAll('.q-item')[0].trigger('click')
     await flushPromises()
 
@@ -169,6 +195,21 @@ describe('NE2eViewer', () => {
       .trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('`bunx` не знайдено у PATH')
+    expect(wrapper.text()).toContain('Failed (killed by signal)')
+  })
+
+  it('shows the spawn error when playwright cannot be started', async () => {
+    stubInvoke({ e2e_run_spec: () => rejectAsTauri('bunxNotFound') })
+    const { wrapper } = await mountViewer()
+    await wrapper.findAll('.q-item')[0].trigger('click')
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find(btn => btn.text().includes('Запустити'))
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('bunx не знайдено у PATH')
   })
 })

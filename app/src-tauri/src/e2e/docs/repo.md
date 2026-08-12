@@ -3,7 +3,7 @@ type: Rust Module
 title: repo.rs
 resource: app/src-tauri/src/e2e/repo.rs
 docgen:
-  crc: 4250ebe5
+  crc: caf121aa
   model: omlx/gemma-4-e2b-it-4bit
   tier: local-min
   score: 80

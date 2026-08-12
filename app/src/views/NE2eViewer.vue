@@ -8,7 +8,7 @@
       <q-separator />
 
       <q-banner v-if="listError" dense class="bg-negative text-white">
-        {{ listError }}
+        {{ errorText(listError) }}
       </q-banner>
 
       <q-inner-loading :showing="loadingList" />
@@ -29,14 +29,14 @@
         </q-item>
       </q-list>
 
-      <div v-else-if="!loadingList && !listError" class="q-pa-md text-grey-7">Сценаріїв не знайдено</div>
+      <div v-else-if="!loadingList && !listError" class="q-pa-md text-grey-7">{{ t('e2e.noScenarios') }}</div>
     </div>
 
     <q-separator vertical />
 
     <!-- ОПИС СЦЕНАРІЮ ТА ПРОГІН -->
     <div class="col column scroll q-pa-md q-gutter-md">
-      <div v-if="!selectedSlug" class="text-grey-7">Обери сценарій зі списку зліва</div>
+      <div v-if="!selectedSlug" class="text-grey-7">{{ t('e2e.pickScenario') }}</div>
 
       <template v-else>
         <!-- ПЕРЕМИКАЧ МОВИ ОПИСУ -->
@@ -46,6 +46,7 @@
           <q-btn-toggle
             @update:model-value="selectLang"
             :model-value="lang"
+            :aria-label="t('e2e.featureLang')"
             :options="langOptions"
             toggle-color="primary"
             no-caps
@@ -55,7 +56,7 @@
 
         <!-- MARKDOWN-ОПИС -->
         <q-banner v-if="featureError" dense class="bg-negative text-white">
-          {{ featureError }}
+          {{ errorText(featureError) }}
         </q-banner>
         <q-skeleton v-else-if="loadingFeature" type="text" height="200px" />
         <!-- eslint-disable-next-line vue/no-v-html — markdown-it з html:false екранує сирий HTML вводу -->
@@ -67,7 +68,7 @@
             @click="runSpec"
             color="primary"
             icon="sym_o_play_arrow"
-            label="Run"
+            :label="t('e2e.run')"
             no-caps
             unelevated
             :loading="running"
@@ -79,16 +80,21 @@
 
         <!-- РЕЗУЛЬТАТ ОСТАННЬОГО ПРОГОНУ -->
         <q-banner v-if="runError" dense class="bg-negative text-white">
-          {{ runError }}
+          {{ errorText(runError) }}
         </q-banner>
 
         <template v-if="lastRun">
           <div class="text-caption text-grey-7">
-            <code>{{ lastRun.command }}</code> у <code>{{ lastRun.cwd }}</code>
+            <div>
+              {{ t('e2e.runCommand') }}: <code>{{ lastRun.command }}</code>
+            </div>
+            <div>
+              {{ t('e2e.runCwd') }}: <code>{{ lastRun.cwd }}</code>
+            </div>
           </div>
 
           <q-list v-if="lastRun.screenshots.length" bordered dense>
-            <q-item-label header>Скріншоти падіння</q-item-label>
+            <q-item-label header>{{ t('e2e.screenshots') }}</q-item-label>
             <q-item v-for="shot in lastRun.screenshots" :key="shot">
               <q-item-section class="text-caption">{{ shot }}</q-item-section>
             </q-item>
@@ -107,7 +113,12 @@
 </template>
 
 <script setup>
+import { useI18n } from 'vue-i18n'
+import { useCommandErrorText } from '../composables/use-command-error.js'
 import { useE2eScenarios } from '../composables/use-e2e-scenarios.js'
+
+const { t, locale } = useI18n()
+const errorText = useCommandErrorText()
 
 const {
   repoRoot,
@@ -127,18 +138,23 @@ const {
   selectScenario,
   selectLang,
   runSpec
-} = useE2eScenarios()
+  // Опис сценарію стартує мовою інтерфейсу і слідує за її перемиканням.
+} = useE2eScenarios(locale)
 
-const repoRootLabel = computed(() => repoRoot.value || 'MYTEST_MANAGER_REPO не задано')
+const repoRootLabel = computed(() => repoRoot.value || t('e2e.repoUnknown'))
 
+// Мітки — самі коди мов: у вузькій кнопковій групі повні назви («Українська») не вміщаються.
 const langOptions = computed(() => availableLangs.value.map(value => ({ label: value, value })))
 
 const runStatus = computed(() => {
-  if (running.value) return { color: 'grey-7', icon: 'sym_o_hourglass_top', label: 'Running…' }
+  if (running.value) return { color: 'grey-7', icon: 'sym_o_hourglass_top', label: t('e2e.running') }
   if (!lastRun.value) return null
-  return lastRun.value.success
-    ? { color: 'positive', icon: 'sym_o_check_circle', label: 'Passed' }
-    : { color: 'negative', icon: 'sym_o_error', label: `Failed (exit ${lastRun.value.exitCode ?? 'signal'})` }
+  if (lastRun.value.success) return { color: 'positive', icon: 'sym_o_check_circle', label: t('e2e.passed') }
+
+  const { exitCode } = lastRun.value
+  const label =
+    exitCode === null || exitCode === undefined ? t('e2e.failedBySignal') : t('e2e.failedWithCode', { code: exitCode })
+  return { color: 'negative', icon: 'sym_o_error', label }
 })
 
 onMounted(loadScenarios)

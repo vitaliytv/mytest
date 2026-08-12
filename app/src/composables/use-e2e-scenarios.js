@@ -3,9 +3,13 @@
  * Тримає список сценаріїв, обраний сценарій із його markdown-описом (uk/en/tr) і
  * результат останнього прогону `spec.js`; уся робота з ФС і процесами — на боці
  * Rust-команд `e2e_*`, тут лише їх виклик, рендер markdown і обробка помилок.
+ *
+ * Помилки зберігаються дескрипторами `{ code, params }`, а не готовим текстом: інакше
+ * повідомлення лишалося б мовою, активною на момент збою, після перемикання інтерфейсу.
  */
 import MarkdownIt from 'markdown-it'
 import { invoke } from '@tauri-apps/api/core'
+import { normalizeCommandError } from './use-command-error.js'
 
 /** Мови описів сценаріїв — дзеркалить `LANGS` у `src-tauri/src/e2e/repo.rs`. */
 export const E2E_LANGS = ['uk', 'en', 'tr']
@@ -25,28 +29,29 @@ export function renderFeatureMarkdown(source) {
 }
 
 /**
- * Нормалізує помилку з `invoke` у рядок для показу користувачу.
- * @param {unknown} error - будь-що, кинуте Tauri-командою
- * @returns {string} текст помилки
+ * Стартова мова опису: мова інтерфейсу, якщо описи такою мовою взагалі бувають.
+ * @param {string|undefined} preferred - код мови інтерфейсу
+ * @returns {string} код мови з {@link E2E_LANGS}
  */
-function toMessage(error) {
-  return typeof error === 'string' ? error : (error?.message ?? String(error))
+function initialLang(preferred) {
+  return E2E_LANGS.includes(preferred) ? preferred : E2E_LANGS[0]
 }
 
 /**
  * Стан екрана перегляду e2e-сценаріїв: список, опис обраною мовою і прогін Playwright.
+ * @param {object} [preferredLang] - ref з мовою інтерфейсу; опис стартує й слідує за нею
  * @returns {object} реактивний стан і дії
  */
-export function useE2eScenarios() {
+export function useE2eScenarios(preferredLang) {
   const repoRoot = ref('')
   const scenarios = ref([])
   const selectedSlug = ref('')
-  const lang = ref(E2E_LANGS[0])
+  const lang = ref(initialLang(preferredLang?.value))
   const featureSource = ref('')
 
-  const listError = ref('')
-  const featureError = ref('')
-  const runError = ref('')
+  const listError = ref(null)
+  const featureError = ref(null)
+  const runError = ref(null)
 
   const loadingList = ref(false)
   const loadingFeature = ref(false)
@@ -64,7 +69,7 @@ export function useE2eScenarios() {
    * @returns {Promise<void>}
    */
   async function loadFeature() {
-    featureError.value = ''
+    featureError.value = null
     featureSource.value = ''
     if (!selectedSlug.value) return
 
@@ -72,7 +77,7 @@ export function useE2eScenarios() {
     try {
       featureSource.value = await invoke('e2e_read_feature', { slug: selectedSlug.value, lang: lang.value })
     } catch (error) {
-      featureError.value = toMessage(error)
+      featureError.value = normalizeCommandError(error)
     } finally {
       loadingFeature.value = false
     }
@@ -83,13 +88,13 @@ export function useE2eScenarios() {
    * @returns {Promise<void>}
    */
   async function loadScenarios() {
-    listError.value = ''
+    listError.value = null
     loadingList.value = true
     try {
       repoRoot.value = await invoke('e2e_repo_root')
       scenarios.value = await invoke('e2e_list_scenarios')
     } catch (error) {
-      listError.value = toMessage(error)
+      listError.value = normalizeCommandError(error)
       scenarios.value = []
     } finally {
       loadingList.value = false
@@ -104,7 +109,7 @@ export function useE2eScenarios() {
   async function selectScenario(slug) {
     selectedSlug.value = slug
     lastRun.value = null
-    runError.value = ''
+    runError.value = null
 
     const langs = selected.value?.langs ?? []
     if (langs.length > 0 && !langs.includes(lang.value)) {
@@ -130,16 +135,26 @@ export function useE2eScenarios() {
   async function runSpec() {
     if (!selectedSlug.value || running.value) return
 
-    runError.value = ''
+    runError.value = null
     lastRun.value = null
     running.value = true
     try {
       lastRun.value = await invoke('e2e_run_spec', { slug: selectedSlug.value })
     } catch (error) {
-      runError.value = toMessage(error)
+      runError.value = normalizeCommandError(error)
     } finally {
       running.value = false
     }
+  }
+
+  // Опис читаємо мовою інтерфейсу, доки вона є в сценарію: перемикання мови в хедері
+  // без цього лишало б опис попередньою мовою.
+  if (preferredLang) {
+    watch(preferredLang, async next => {
+      if (next === lang.value || !E2E_LANGS.includes(next)) return
+      if (selectedSlug.value && !availableLangs.value.includes(next)) return
+      await selectLang(next)
+    })
   }
 
   return {
