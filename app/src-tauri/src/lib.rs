@@ -1,3 +1,7 @@
+//! Tauri backend entry point: реєструє плагіни (opener, dialog, http,
+//! window-state, updater, process, mcp-bridge) і generic-команди
+//! `app_open_url`/`app_set_title`.
+
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 
@@ -15,6 +19,8 @@ fn app_set_title(app: tauri::AppHandle, title: String) {
     }
 }
 
+/// Будує та запускає Tauri-застосунок: реєструє плагіни й invoke-handler,
+/// потім блокує потік до завершення роботи вікна.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
