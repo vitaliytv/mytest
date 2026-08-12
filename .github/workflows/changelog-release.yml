@@ -2,9 +2,13 @@
 #
 # Автоматичний реліз із change-файлів: merge у main з app/.changes/*.md →
 # `n-cursor release` (бамп version + CHANGELOG.md + коміт "release: app@X" +
-# тег app@X) → тег vX → dispatch release.yml (DMG/updater-артефакти).
-# Пуш тегів робиться GITHUB_TOKEN-ом і не тригерить workflows, тому
-# release.yml викликається явно через workflow_dispatch.
+# тег app@X) → тег vX → запуск release.yml (DMG-артефакти).
+#
+# Forgejo-специфіка: `runs-on: self-hosted` (hosted-runner-ів на сервері немає),
+# push-auth і dispatch ідуть на git.7n.ai через `github.server_url`, а не на
+# github.com. release.yml викликається явно через Forgejo API — так реліз
+# запуститься незалежно від того, чи тригерить сервер workflow на теґ,
+# запушений CI-токеном; подвійний запуск відсікає `concurrency` у release.yml.
 
 name: Changelog Release
 
@@ -22,10 +26,10 @@ concurrency:
 
 jobs:
   release:
-    # Страховка від циклу при ручному пуші release-коміту (він теж матчить
-    # paths, бо видаляє change-файли); пуші від GITHUB_TOKEN не тригерять і так.
+    # Страховка від циклу при ручному push release-коміту (він теж матчить
+    # paths, бо видаляє change-файли).
     if: "!startsWith(github.event.head_commit.message, 'release:')"
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     permissions:
       contents: write
       actions: write
@@ -37,20 +41,19 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/setup-bun-deps
+
       - name: Configure git identity + push auth
-        run: >-
-          git config user.name "github-actions[bot]"
-
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          git remote set-url origin "https://x-access-token:${{
-          secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+        env:
+          SERVER: ${{ github.server_url }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "forgejo-actions[bot]"
+          git config user.email "forgejo-actions[bot]@noreply.git.7n.ai"
+          HOST="${SERVER#https://}"
+          git remote set-url origin "https://x-access-token:$TOKEN@$HOST/${{ github.repository }}.git"
 
       - name: Run n-cursor release
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          npx @nitra/cursor release
+        run: npx @nitra/cursor release
 
       - name: Detect produced release
         id: rel
@@ -74,5 +77,9 @@ jobs:
       - name: Dispatch DMG release build
         if: steps.rel.outputs.version
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run release.yml --ref "v${{ steps.rel.outputs.version }}"
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ steps.rel.outputs.version }}
+        run: >-
+          curl -sS -f -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json'
+          -d "{\"ref\":\"v$VER\"}" "$API/actions/workflows/release.yml/dispatches"
