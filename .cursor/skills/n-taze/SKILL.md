@@ -8,6 +8,7 @@ version: '2.0'
 ---
 
 <!-- n-rules:worktree:start -->
+
 > [!IMPORTANT]
 > **Worktree-only skill.** Виконується **виключно** в окремому git-worktree (`.worktrees/<current-branch>-taze/`, де slash у назві замінено на `-`) і **не** паралелиться — один інстанс за раз.
 
@@ -37,6 +38,7 @@ cd ".worktrees/feature-x-taze"
 ```bash
 test -d node_modules || bun install
 ```
+
 <!-- n-rules:worktree:end -->
 
 # n-taze — Оновлення версій проекту

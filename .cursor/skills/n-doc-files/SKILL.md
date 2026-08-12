@@ -6,6 +6,7 @@ version: '1.0'
 ---
 
 <!-- n-rules:root:start -->
+
 > [!IMPORTANT]
 > **Root-only skill.** Скіл мутує проєкт у поточному каталозі й має запускатися **з кореня репозиторію**.
 
@@ -114,5 +115,5 @@ preflight). Degraded — не помилка: дока існує, CRC свіж�
   glob-ів — `docgen-ignore.mjs`.
 - Package-level business/architecture documentation належить цій самій `doc-files`
   surface, але має окремий atomic CLI workflow: `n-rules docs domains`, `n-rules docs
-  build --domain <id>` і explicit `--publish`. File-level lint не публікує domain
+build --domain <id>` і explicit `--publish`. File-level lint не публікує domain
   projections автоматично.

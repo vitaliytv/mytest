@@ -3,9 +3,7 @@
     "target": "esnext",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": [
-      "esnext"
-    ],
+    "lib": ["esnext"],
     "jsx": "preserve",
     "strict": true,
     "noEmit": true,
@@ -15,7 +13,5 @@
     "allowJs": true,
     "checkJs": false
   },
-  "include": [
-    "src/**/*"
-  ]
+  "include": ["src/**/*"]
 }
