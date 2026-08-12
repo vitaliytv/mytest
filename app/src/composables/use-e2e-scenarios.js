@@ -87,12 +87,15 @@ export function useE2eScenarios() {
 
   /**
    * Перечитує `<lang>.feature.md` для поточної пари slug+lang.
+   * Опис — річ необовʼязкова: у сценарію без жодного `.feature.md` читати нічого,
+   * і це не помилка, тож бекенд навіть не смикаємо.
    * @returns {Promise<void>}
    */
   async function loadFeature() {
     featureError.value = ''
     featureSource.value = ''
     if (!selectedSlug.value || !selectedProject.value) return
+    if (availableLangs.value.length === 0) return
 
     loadingFeature.value = true
     try {

@@ -6,15 +6,17 @@
 //! лише команди плагінів).
 //!
 //! Замість цього межу тримають два шари: [`settings`] як allowlist каталогів (у ФС
-//! потрапляє лише шлях, який користувач сам додав через нативний діалог) і [`project`]
-//! як валідація `slug`/`lang` до звернення до диска.
+//! потрапляє лише шлях, який користувач сам додав через нативний діалог) і [`scan`], через
+//! який проходить кожен `slug` з UI — у ФС іде не рядок фронтенду, а шлях уже знайденого
+//! на диску тест-файлу.
 
+mod config;
 mod project;
 mod run;
 mod scan;
 mod settings;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tauri::Manager;
 
@@ -73,17 +75,29 @@ pub async fn e2e_select_project(app: tauri::AppHandle, path: String) -> Result<S
     update_settings(&app, |s| s.select(&path))
 }
 
-/// Список сценаріїв проєкту (каталоги `e2e/*/spec.js`) із наявними мовами описів.
+/// Каталог зареєстрованого проєкту зі списку — вхідна точка до ФС для команд нижче.
+fn project_dir(app: &tauri::AppHandle, project: &str) -> Result<PathBuf, String> {
+    settings::load(&config_dir(app)?).resolve(project)
+}
+
+/// Зіставляє `slug` з UI зі сценарієм, який реально є на диску.
+fn find_scenario(dir: &Path, slug: &str) -> Result<Scenario, String> {
+    scan::list_scenarios(dir)?
+        .into_iter()
+        .find(|s| s.slug == slug)
+        .ok_or_else(|| format!("сценарій не знайдено: {slug}"))
+}
+
+/// Список сценаріїв проєкту — тест-файли під `testDir` із наявними мовами описів.
 #[tauri::command]
 pub async fn e2e_list_scenarios(
     app: tauri::AppHandle,
     project: String,
 ) -> Result<Vec<Scenario>, String> {
-    let dir = settings::load(&config_dir(&app)?).resolve(&project)?;
-    scan::list_scenarios(&project::e2e_dir(&dir))
+    scan::list_scenarios(&project_dir(&app, &project)?)
 }
 
-/// Вміст `e2e/<slug>/<lang>.feature.md` як текст — рендер у HTML лишається на боці UI.
+/// Вміст `<lang>.feature.md` сценарію як текст — рендер у HTML лишається на боці UI.
 #[tauri::command]
 pub async fn e2e_read_feature(
     app: tauri::AppHandle,
@@ -91,19 +105,21 @@ pub async fn e2e_read_feature(
     slug: String,
     lang: String,
 ) -> Result<String, String> {
-    let dir = settings::load(&config_dir(&app)?).resolve(&project)?;
-    let path = project::feature_path(&dir, &slug, &lang)?;
+    let dir = project_dir(&app, &project)?;
+    let scenario = find_scenario(&dir, &slug)?;
+    let path = scan::feature_path(&dir, &scenario, &lang)?;
     std::fs::read_to_string(&path)
         .map_err(|e| format!("не вдалося прочитати {}: {e}", path.display()))
 }
 
-/// Запускає `bunx playwright test e2e/<slug>/spec.js` у каталозі проєкту і повертає результат.
+/// Запускає `bunx playwright test <spec>` у каталозі проєкту і повертає результат.
 #[tauri::command]
 pub async fn e2e_run_spec(
     app: tauri::AppHandle,
     project: String,
     slug: String,
 ) -> Result<RunOutcome, String> {
-    let dir = settings::load(&config_dir(&app)?).resolve(&project)?;
-    run::run_spec(&dir, &slug).await
+    let dir = project_dir(&app, &project)?;
+    let scenario = find_scenario(&dir, &slug)?;
+    run::run_spec(&dir, &scenario.spec).await
 }

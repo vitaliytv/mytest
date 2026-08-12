@@ -1,6 +1,6 @@
 //! Tauri backend entry point: реєструє плагіни (opener, dialog, http,
-//! window-state, updater, process, mcp-bridge), generic-команди
-//! `app_open_url`/`app_set_title` і команди фіч з окремих модулів (напр. [`e2e`]).
+//! window-state, updater, process, mcp-bridge), generic-команду
+//! `app_open_url` і команди фіч з окремих модулів (напр. [`e2e`]).
 
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
@@ -12,13 +12,6 @@ fn app_open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     app.opener()
         .open_url(&url, None::<&str>)
         .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn app_set_title(app: tauri::AppHandle, title: String) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.set_title(&title);
-    }
 }
 
 /// Будує та запускає Tauri-застосунок: реєструє плагіни й invoke-handler,
@@ -67,7 +60,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_open_url,
-            app_set_title,
             e2e::e2e_list_projects,
             e2e::e2e_add_project,
             e2e::e2e_remove_project,
