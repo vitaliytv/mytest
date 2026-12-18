@@ -1,4 +1,4 @@
-# mytest
+Prototype changed first line
 
 Tauri v2 + Vue 3 + Quasar starter (desktop only: macOS/Windows/Linux).
 
