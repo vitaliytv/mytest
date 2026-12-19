@@ -1,0 +1,21 @@
+name: Isolated PR author fixture
+on:
+  push:
+    branches:
+      - 'pr-bot-fixture-*'
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  create-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create isolated test PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_BRANCH: ${{ github.ref_name }}
+        run: |
+          gh api --method POST repos/vitaliytv/mytest/pulls \
+            -f title='Isolated bot review UI' -f base=main -f head="$HEAD_BRANCH" \
+            -f body='Temporary isolated PR for macOS review UI verification.' \
+            --jq '{number,html_url,user:.user.login}'
