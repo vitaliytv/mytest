@@ -1,5 +1,5 @@
-# mytest
-
+Temporary inline LEFT fixture line one.
+Temporary inline LEFT fixture line two.
 Tauri v2 + Vue 3 + Quasar starter (desktop only: macOS/Windows/Linux).
 
 ## Розробка
